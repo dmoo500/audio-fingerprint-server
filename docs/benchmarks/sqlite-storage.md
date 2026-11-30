@@ -91,6 +91,13 @@ saving from the schema upgrade. The reusable pages are not lost data or extra
 space returned to the operating system: SQLite keeps them in the file for future
 writes. The migration does not run `VACUUM` to shrink that file.
 
+Snapshot 8 is a read-only measurement of the live schema 11 database on
+2026-11-30: **16,106.28 MiB occupied**, **4,939 stored references** and
+**344,917,244 landmarks**. The main database file measured 22,250.43 MiB,
+including 6,144.14 MiB of reusable pages; its file size excludes WAL.
+The page counts and item counts share one read transaction; the physical file
+size was measured separately while the service was running.
+
 Occupied space rose from 1,418.54 to 2,111.26 MiB; published references from 460 to 715;
 and stored landmarks from 38,637,618 to 56,424,148. Stored acoustic references, including
 unpublished ones, numbered 575, 670 and 830. Published references had 426, 521 and 680
