@@ -67,16 +67,10 @@ class RecognitionResult(BaseModel):
     )
 
 
-class RecordingCount(BaseModel):
-    """Validate the API's logical searchable-recording count."""
-
-    total: int = Field(ge=0, strict=True)
-
-
 class UpstreamStatistics(BaseModel):
-    """Read only the public portion of the authenticated statistics response."""
+    """Validate the authenticated searchable-recording count."""
 
-    recordings: RecordingCount
+    recordings: int = Field(ge=0, strict=True)
 
 
 class Admission:
@@ -147,9 +141,11 @@ def create_routes(application: web.Application) -> None:
             if now < statistics_retry:
                 raise HTTPError(503, "Collection count is temporarily unavailable.")
             statistics_retry = now + 5
-            raw = await upstream(request.app[CLIENT_KEY], "GET", "/api/v1/dejavu/statistics")
+            raw = await upstream(
+                request.app[CLIENT_KEY], "GET", "/api/v1/dejavu/statistics/recordings"
+            )
             try:
-                count = UpstreamStatistics.model_validate_json(raw).recordings.total
+                count = UpstreamStatistics.model_validate_json(raw).recordings
             except ValidationError as err:
                 LOGGER.error("Recognition upstream returned invalid collection statistics")
                 raise HTTPError(502, "Collection count is temporarily unavailable.") from err

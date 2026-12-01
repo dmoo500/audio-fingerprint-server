@@ -766,6 +766,21 @@
         "title": "ReferenceCounts",
         "type": "object"
       },
+      "SearchableRecordings": {
+        "properties": {
+          "recordings": {
+            "description": "Searchable logical recordings.",
+            "minimum": 0,
+            "title": "Recordings",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "recordings"
+        ],
+        "title": "SearchableRecordings",
+        "type": "object"
+      },
       "Statistics": {
         "properties": {
           "recordings": {
@@ -1766,6 +1781,90 @@
           }
         ],
         "summary": "Statistics",
+        "tags": [
+          "read"
+        ]
+      }
+    },
+    "/api/v1/dejavu/statistics/recordings": {
+      "get": {
+        "description": "Requires read access. ",
+        "operationId": "getSearchableRecordings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchableRecordings"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "HTTP 401; gateway errors may have a different body."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "HTTP 403; gateway errors may have a different body."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "HTTP 429; gateway errors may have a different body.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until retry, when provided.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "HTTP 503; gateway errors may have a different body.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until retry, when provided.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApplicationKey": [],
+            "PersonalKey": []
+          }
+        ],
+        "summary": "Searchable Recordings",
         "tags": [
           "read"
         ]

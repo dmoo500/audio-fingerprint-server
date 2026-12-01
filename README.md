@@ -12,10 +12,7 @@ The old analysis server is not modified. This server accepts the MA `dejavu_anal
 2. Enable fingerprint sharing in the compatible MA analysis integration before analyzing tracks; old private analyses are not automatically uploaded.
 3. To try recognition in a browser, start the optional [public recognition app](docs/operations/recognition.md) and capture a known indexed track. Microphone recognition does not add unknown songs to the collection.
 
-For visitors, the optional [public recognition app](docs/operations/recognition.md)
-provides a separate microphone-only experience without exposing API keys in the
-browser. It includes a searchable-recording counter and keeps technical and admin
-data private. It is a separately configured service, not enabled by default.
+For visitors, the optional [public recognition app](docs/operations/recognition.md) provides a separate microphone-only experience without exposing API keys in the browser. It includes a searchable-recording counter and keeps technical and admin data private. It is a separately configured service, not enabled by default.
 
 This is an experimental service. Recognition quality depends on indexed coverage and capture conditions; it is not guaranteed. Before exposing it remotely, read the [gateway and credentials guide](docs/operations/gateway.md) and [admission-protection limits](docs/operations/deployment.md#gateway-admission-protection). Back up existing installations and read the [database upgrade policy](docs/operations/deployment.md#database-upgrades-and-version-policy) before upgrading.
 

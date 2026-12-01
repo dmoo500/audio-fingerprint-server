@@ -113,6 +113,28 @@ def test_verified_variants_count_as_one_recording_and_full_variant_upgrades_cove
     ]
 
 
+def test_searchable_recording_count_matches_coverage_statistics(tmp_path: Path) -> None:
+    """Count variants once and exclude recordings with no searchable references."""
+    store = Store(tmp_path / "count.db")
+    store.initialize()
+    with store.connect() as db:
+        db.executemany(
+            "INSERT INTO reference_tracks"
+            "(reference_key,metadata,created_at,publication_ready,recording_key) "
+            "VALUES(?, '{}', 0, ?, ?)",
+            [
+                ("variant-1", 1, "same"),
+                ("variant-2", 1, "same"),
+                ("hidden-variant", 0, "same"),
+                ("hidden-recording", 0, "hidden"),
+                ("unidentified-1", 1, None),
+                ("unidentified-2", 1, ""),
+            ],
+        )
+    assert store.searchable_recordings() == 3
+    assert store.searchable_recordings() == store.statistics()["recordings"]["total"]
+
+
 def test_match_returns_best_variant_and_keeps_distinct_recording_competitor(
     tmp_path: Path,
 ) -> None:

@@ -43,28 +43,13 @@ docs/
   reference/             Standalone generated API-reference website
 ```
 
-Public start commands remain `fingerprint_server.app:app`,
-`python -m fingerprint_server.aiohttp_runner fingerprint_server.admin --port 8099`
-and `python -m fingerprint_server.worker_runtime`.
-The optional public app starts with
-`python -m fingerprint_server.aiohttp_runner fingerprint_server.recognition --port 8100`;
-see [configuration and admission limits](operations/recognition.md).
-These are separate services in the same repository. Recognition calls the
-fingerprint API over HTTP rather than opening the database. Admin uses its
-own authenticated routes and the shared storage adapters.
-Storage modules are internal; their imports now live under
-`fingerprint_server.database`. No stored schema, API or fingerprint format changes
-are involved in this reorganization.
+Public start commands remain `fingerprint_server.app:app`, `python -m fingerprint_server.aiohttp_runner fingerprint_server.admin --port 8099` and `python -m fingerprint_server.worker_runtime`. The optional public app starts with `python -m fingerprint_server.aiohttp_runner fingerprint_server.recognition --port 8100`; see [configuration and admission limits](operations/recognition.md). These are separate services in the same repository. Recognition calls the fingerprint API over HTTP rather than opening the database. Admin uses its own authenticated routes and the shared storage adapters. Storage modules are internal; their imports now live under `fingerprint_server.database`. No stored schema, API or fingerprint format changes are involved in this reorganization.
 
-Keep productive Python modules at most 500 lines by separating coherent
-responsibilities rather than compressing formatting. MusicBrainz verification
-retains its public service and exception imports; parsing is synchronous and
-IO-free, while transport keeps the same shared client and cooldown state.
+Keep productive Python modules at most 500 lines by separating coherent responsibilities rather than compressing formatting. MusicBrainz verification retains its public service and exception imports; parsing is synchronous and IO-free, while transport keeps the same shared client and cooldown state.
 
 ## Pre-commit and credential safeguards
 
-Install the development tools and optional admin dependencies, then install the
-Git hook once per checkout:
+Install the development tools and optional admin dependencies, then install the Git hook once per checkout:
 
 ```sh
 uv pip install -e '.[dev,admin]'
@@ -72,32 +57,13 @@ uv run --no-sync pre-commit install
 uv run --no-sync pre-commit run --all-files
 ```
 
-Like the Music Assistant setup, hooks run tools from the development environment
-through `scripts/run-in-env.sh`. They check private-key material, credential/token
-patterns, Python syntax, Ruff lint/format, JSON/YAML/TOML, merge conflicts,
-filename case, symlinks, newly added files over 1 MiB, whitespace and local
-documentation link targets.
-The YAML check is syntax-only to support Compose's custom merge tags.
+Like the Music Assistant setup, hooks run tools from the development environment through `scripts/run-in-env.sh`. They check private-key material, credential/token patterns, Python syntax, Ruff lint/format, JSON/YAML/TOML, merge conflicts, filename case, symlinks, newly added files over 1 MiB, whitespace and local documentation link targets. The YAML check is syntax-only to support Compose's custom merge tags.
 
-Secret detection runs **offline** (`--no-verify`): it never sends candidate
-credentials to external validation services. `.secrets.baseline` contains only
-hashes of four reviewed non-secrets: two acoustic hash examples, an intentionally
-wrong test password and a dummy credential URL used to test rejection. It does
-not exempt whole test directories. Do not regenerate the baseline to silence a
-new finding: inspect it, remove/rotate real credentials, and approve only
-demonstrably synthetic fixtures. The separate private-key hook has no baseline.
-The scanner excludes standalone pnpm SHA-512 package-integrity lines, not the
-lockfile or other credential-bearing lines.
+Secret detection runs **offline** (`--no-verify`): it never sends candidate credentials to external validation services. `.secrets.baseline` contains only hashes of four reviewed non-secrets: two acoustic hash examples, an intentionally wrong test password and a dummy credential URL used to test rejection. It does not exempt whole test directories. Do not regenerate the baseline to silence a new finding: inspect it, remove/rotate real credentials, and approve only demonstrably synthetic fixtures. The separate private-key hook has no baseline. The scanner excludes standalone pnpm SHA-512 package-integrity lines, not the lockfile or other credential-bearing lines.
 
-The repository-checks GitHub workflow runs the same hooks, type checks and
-hook/layout regression tests on pull requests and pushes to `main`. Local hooks
-can be bypassed, so they are not the only check before publication.
+The repository-checks GitHub workflow runs the same hooks, type checks and hook/layout regression tests on pull requests and pushes to `main`. Local hooks can be bypassed, so they are not the only check before publication.
 
-Private environment files, common private-key containers and credential JSON
-filenames are ignored as an additional guard, not a substitute for scanning.
-Hooks inspect files included in a commit, not all historical commits, and cannot
-guarantee that every secret format will be detected. Never commit production
-credentials. If a secret was committed, rotate it even after deleting the file.
+Private environment files, common private-key containers and credential JSON filenames are ignored as an additional guard, not a substitute for scanning. Hooks inspect files included in a commit, not all historical commits, and cannot guarantee that every secret format will be detected. Never commit production credentials. If a secret was committed, rotate it even after deleting the file.
 
 ## Validation and limitations
 
@@ -124,25 +90,13 @@ FP_TEST_POSTGRES=1 uv run --no-sync pytest -q tests/test_replicas.py
 FP_RUN_REPLICA_TESTS=1 uv run --no-sync pytest -q tests/test_replicas_integration.py
 ```
 
-Both Vue frontends share the repository-root Oxlint, ESLint and Prettier
-configuration, based on the Music Assistant frontend. Run `pnpm lint` from
-the root to apply ESLint fixes and format both frontends. Each app keeps its
-own dependencies, type check, tests and production build.
+Both Vue frontends share the repository-root Oxlint, ESLint and Prettier configuration, based on the Music Assistant frontend. Run `pnpm lint` from the root to apply ESLint fixes and format both frontends. Each app keeps its own dependencies, type check, tests and production build.
 
-Keep components focused, use explicitly typed props and emits, and move
-reusable stateful logic into composables and standalone utilities into
-tested helpers. Prefer clear grouping in `<script setup>` rather than a
-fixed method order; keep the template focused on rendering and clean up
-listeners and timers on unmount.
+Keep components focused, use explicitly typed props and emits, and move reusable stateful logic into composables and standalone utilities into tested helpers. Prefer clear grouping in `<script setup>` rather than a fixed method order; keep the template focused on rendering and clean up listeners and timers on unmount.
 
 The PostgreSQL tests use fresh, randomly named schemas and loopback-bound containers, never an operator's database. They check exact candidate-limit boundaries, concurrent admission/idempotence, FIFO, publication rollback, recording grouping, coverage/recognition parity, cleanup dependencies, imported queue recovery, separate roles and loss of ownership. Without `FP_TEST_POSTGRES=1`, integration cases are skipped. The ordinary suite still exercises SQLite.
 
-The admin tests require the optional `admin` extra; otherwise that module is
-skipped. They test separate login credentials, session revocation, same-origin
-POST actions, metadata-only tables, bounded filters and key redaction using a
-mock gateway. With `FP_TEST_POSTGRES=1`, they additionally exercise actual
-PostgreSQL projections, admission budgets and atomic mutation guards. Use
-`.[dev,admin]` when running type checks for the optional admin modules.
+The admin tests require the optional `admin` extra; otherwise that module is skipped. They test separate login credentials, session revocation, same-origin POST actions, metadata-only tables, bounded filters and key redaction using a mock gateway. With `FP_TEST_POSTGRES=1`, they additionally exercise actual PostgreSQL projections, admission budgets and atomic mutation guards. Use `.[dev,admin]` when running type checks for the optional admin modules.
 
 The [replica test](operations/replicas.md#tested-and-not-tested) builds the two-API image and checks actual APISIX upstream access logs, backend-wide limits, ingestion, PCM recognition, API exclusion/rejoin and worker restart. It leaves the live Compose project untouched. This is a functional test on synthetic data, not a full-collection concurrent-capacity benchmark.
 

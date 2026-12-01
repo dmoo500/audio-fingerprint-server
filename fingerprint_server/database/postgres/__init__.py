@@ -34,7 +34,7 @@ from fingerprint_server.database.logic import has_identifier as has_identifier
 from fingerprint_server.database.logic import (
     initial_submission_state as initial_submission_state,
 )
-from fingerprint_server.database.metrics import initialize_metrics
+from fingerprint_server.database.metrics import initialize_metrics, searchable_recordings
 from fingerprint_server.database.notifications import postgres_channel
 from fingerprint_server.database.postgres import postings as postgres_postings
 from fingerprint_server.database.postgres.migrations import PostgresMigrationMixin
@@ -349,6 +349,11 @@ class PostgresStore(PostgresStoreQueueMixin, PostgresMigrationMixin):
                     f"WHERE t.publication_ready=1 LIMIT {MAX_MATCH_CANDIDATES + 1}"
                 )
                 return rank_matches(query, cursor, read_metadata)
+
+    def searchable_recordings(self) -> int:
+        """Return the number of searchable logical recordings."""
+        with self.connect() as db:
+            return searchable_recordings(db)
 
     def statistics(self) -> dict[str, Any]:
         """Report coverage and queue counts from one repeatable-read snapshot."""

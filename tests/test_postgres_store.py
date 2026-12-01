@@ -435,6 +435,7 @@ def test_recognition_ranking_and_statistics_equal_sqlite(store, tmp_path: Path) 
     assert store.match(query) == sqlite.match(query)
     assert [item["reference_id"] for item in store.match(query)] == ["best", "competitor"]
     assert store.statistics() == sqlite.statistics()
+    assert store.searchable_recordings() == sqlite.searchable_recordings() == 2
     assert store.match([]) == []
 
 

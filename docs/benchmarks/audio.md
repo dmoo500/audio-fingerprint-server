@@ -22,14 +22,14 @@ The experiment used the unchanged production HTTP extraction, matching and accep
 
 Four independent 30-second synthetic references were indexed: two changing harmonic/percussive signals (seeds 101 and 202) and two white-noise signals (303 and 404). Each query began at 2.137, 7.431, 13.819 or 17.203 seconds, without snapping to FFT hops. For each duration/noise condition there were 16 known-reference queries and three controls: an unknown harmonic signal (505), unknown noise (606) and silence. White noise was added at a measured RMS signal-to-noise ratio (SNR), with deterministic seed `912 + start_sample`; peaks above 0.95 were uniformly scaled before float32 encoding.
 
-| Capture duration | Clean | 20 dB SNR | 10 dB SNR | 0 dB SNR |
-| --- | ---: | ---: | ---: | ---: |
-| 1 second | HTTP 422 | HTTP 422 | HTTP 422 | HTTP 422 |
-| 2 seconds | HTTP 422 | HTTP 422 | HTTP 422 | HTTP 422 |
-| 3 seconds | 12/16 | 12/16 | 9/16 | 1/16 |
-| 4 seconds | 12/16 | 12/16 | 12/16 | 2/16 |
-| 5 seconds | 12/16 | 12/16 | 12/16 | 1/16 |
-| 10 seconds | 12/16 | 12/16 | 12/16 | 0/16 |
+| Capture duration |    Clean | 20 dB SNR | 10 dB SNR | 0 dB SNR |
+| ---------------- | -------: | --------: | --------: | -------: |
+| 1 second         | HTTP 422 |  HTTP 422 |  HTTP 422 | HTTP 422 |
+| 2 seconds        | HTTP 422 |  HTTP 422 |  HTTP 422 | HTTP 422 |
+| 3 seconds        |    12/16 |     12/16 |      9/16 |     1/16 |
+| 4 seconds        |    12/16 |     12/16 |     12/16 |     2/16 |
+| 5 seconds        |    12/16 |     12/16 |     12/16 |     1/16 |
+| 10 seconds       |    12/16 |     12/16 |     12/16 |     0/16 |
 
 Entries are correct title-and-position matches, not just returned candidates. Position was checked within two FFT hops of the known start. Bars below show clean queries; the line shows 10 dB SNR queries. The table also retains the stronger-noise results.
 

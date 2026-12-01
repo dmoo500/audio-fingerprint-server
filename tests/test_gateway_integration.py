@@ -216,6 +216,15 @@ def test_real_gateway_tokens_permissions_revocation_and_pcm(
     headers = {"X-API-Key": both, "X-Application-Key": application}
     stats = "/api/v1/dejavu/statistics"
     wait_for_status(public, stats, headers, 200)
+    count_url = "/api/v1/dejavu/statistics/recordings"
+    assert public.get(count_url, headers=headers).json() == {"recordings": 0}
+    assert public.get(count_url).status_code == 401
+    assert (
+        public.get(
+            count_url, headers={"X-API-Key": uploader, "X-Application-Key": application}
+        ).status_code
+        == 403
+    )
     for invalid in [
         {},
         {"X-API-Key": both},

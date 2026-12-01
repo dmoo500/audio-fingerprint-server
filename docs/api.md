@@ -6,19 +6,9 @@
 
 ### Release hints on uploads
 
-When upload capabilities advertise `release_hints_version: 1`, a submission's
-`metadata` may include the MusicBrainz UUIDs `release_mbid` (an exact edition)
-and `release_group_mbid` (the group of editions). Omit them on older receivers.
-Use identifiers already available from the source; clients do not need to
-query MusicBrainz. Include the fields in the canonical document before
-computing its `Idempotency-Key`. The landmark format is unchanged.
+When upload capabilities advertise `release_hints_version: 1`, a submission's `metadata` may include the MusicBrainz UUIDs `release_mbid` (an exact edition) and `release_group_mbid` (the group of editions). Omit them on older receivers. Use identifiers already available from the source; clients do not need to query MusicBrainz. Include the fields in the canonical document before computing its `Idempotency-Key`. The landmark format is unchanged.
 
-A supplied Recording MBID still takes the direct verification path. When the
-worker falls back to searching by track metadata, it tries the release scope
-first and checks the association on the recording before using it. Missing,
-incomplete or conflicting evidence falls back to ordinary matching and review.
-Release hints do not replace the submitted album or become recording identity.
-Update all replicas behind a shared gateway before using the capability.
+A supplied Recording MBID still takes the direct verification path. When the worker falls back to searching by track metadata, it tries the release scope first and checks the association on the recording before using it. Missing, incomplete or conflicting evidence falls back to ordinary matching and review. Release hints do not replace the submitted album or become recording identity. Update all replicas behind a shared gateway before using the capability.
 
 ### Availability
 
@@ -28,18 +18,9 @@ The ordered response is `{"version":1,"items":[{"index":0,"status":"full","recor
 
 ### Client-side landmark recognition
 
-Clients such as a future recognize plugin can extract a short capture locally
-and send only landmarks to `POST /api/v1/dejavu/recognize/landmarks`. This does
-not upload a reference, publish anything or retain audio/query landmarks.
-No `Idempotency-Key` or track metadata is needed. The plugin itself is not
-implemented by this endpoint.
+Clients such as a future recognize plugin can extract a short capture locally and send only landmarks to `POST /api/v1/dejavu/recognize/landmarks`. This does not upload a reference, publish anything or retain audio/query landmarks. No `Idempotency-Key` or track metadata is needed. The plugin itself is not implemented by this endpoint.
 
-Normalize the capture to mono 44,100 Hz and extract with the compatible
-`audio_fingerprint.fingerprint(samples)` algorithm, using `start_sample=0`.
-Do not take absolute offsets from an existing full-track analysis: offsets
-must be relative to the beginning of this capture. `sample_count` is the
-normalized capture's actual sample count, between 132,300 and 661,500 inclusive
-(3–15 seconds).
+Normalize the capture to mono 44,100 Hz and extract with the compatible `audio_fingerprint.fingerprint(samples)` algorithm, using `start_sample=0`. Do not take absolute offsets from an existing full-track analysis: offsets must be relative to the beginning of this capture. `sample_count` is the normalized capture's actual sample count, between 132,300 and 661,500 inclusive (3–15 seconds).
 
 ```json
 {
@@ -55,34 +36,13 @@ normalized capture's actual sample count, between 132,300 and 661,500 inclusive
 }
 ```
 
-The pairs above illustrate the wire shape, not a recognisable recording.
-Each pair contains a lowercase 80-bit hex hash and an integer anchor offset
-in 2,048-sample hops. Pairs must be distinct; offsets must be nonnegative and
-no larger than `(sample_count - 4096) // 2048`. Legacy
-`ma-dejavu-landmarks-v1` hashes are also supported because the extractor is
-compatible. This query accepts JSON pairs only, not compact reference-document
-encoding or reference windows. Unknown fields and mismatched formats are rejected.
+The pairs above illustrate the wire shape, not a recognisable recording. Each pair contains a lowercase 80-bit hex hash and an integer anchor offset in 2,048-sample hops. Pairs must be distinct; offsets must be nonnegative and no larger than `(sample_count - 4096) // 2048`. Legacy `ma-dejavu-landmarks-v1` hashes are also supported because the extractor is compatible. This query accepts JSON pairs only, not compact reference-document encoding or reference windows. Unknown fields and mismatched formats are rejected.
 
-Use the read key in direct mode, or a read/both personal key **and** the
-application key through APISIX. The server validates credentials before
-reading the body. Both recognition endpoints together have a backend-wide
-30-request rolling-minute budget and two recognition slots, shared across
-PostgreSQL API replicas. Gateway route quotas also apply.
+Use the read key in direct mode, or a read/both personal key **and** the application key through APISIX. The server validates credentials before reading the body. Both recognition endpoints together have a backend-wide 30-request rolling-minute budget and two recognition slots, shared across PostgreSQL API replicas. Gateway route quotas also apply.
 
-The response is exactly the PCM recognition response:
-`{"status":"matched","match":{...}}`, `{"status":"no_match","match":null}`
-or `{"status":"ambiguous","match":null}`. A matched result includes metadata,
-reference ID, offset in seconds, matched/query landmark counts, fraction and
-matched span; these scores are not calibrated probabilities. An empty landmark
-list returns `no_match` with reason `No acoustic landmarks`. It is never a
-successful result when matching fails: excessive candidate expansion returns
-503, invalid capture/query fields return 422, oversized requests 413 and
-exhausted rate/concurrency limits 429.
+The response is exactly the PCM recognition response: `{"status":"matched","match":{...}}`, `{"status":"no_match","match":null}` or `{"status":"ambiguous","match":null}`. A matched result includes metadata, reference ID, offset in seconds, matched/query landmark counts, fraction and matched span; these scores are not calibrated probabilities. An empty landmark list returns `no_match` with reason `No acoustic landmarks`. It is never a successful result when matching fails: excessive candidate expansion returns 503, invalid capture/query fields return 422, oversized requests 413 and exhausted rate/concurrency limits 429.
 
-Upload-authenticated capabilities advertise `recognition_landmarks_version: 1`.
-Read-only clients can use the published OpenAPI contract; they do not gain access
-to the upload-only capabilities endpoint. Reapply gateway `configure` after
-upgrading to install the new route without replacing existing consumers.
+Upload-authenticated capabilities advertise `recognition_landmarks_version: 1`. Read-only clients can use the published OpenAPI contract; they do not gain access to the upload-only capabilities endpoint. Reapply gateway `configure` after upgrading to install the new route without replacing existing consumers.
 
 ### OpenAPI and generated clients
 
@@ -98,46 +58,14 @@ A self-contained, searchable API reference is prepared in [docs/reference](refer
 
 All mutation/status calls require the upload key; recognition requires the read key in `X-API-Key` in legacy mode. In the optional gateway mode, every protected request instead carries a personal key in `X-API-Key` **and** the fingerprint application's token in `X-Application-Key`. Keys must differ and each contain at least 24 characters.
 
-- `POST /api/v1/dejavu/submissions`: v2 JSON document, max 36,000,000 bytes and
-  1,000,000 landmarks, up to 30 minutes of complete coverage. Legacy v1 documents
-  retain their 2,000,000-byte / 100,000-landmark / three-window limits.
-  Legacy pairs and compact `sha1-80-offset-delta-v1` documents are accepted.
-  Size limits apply to the upload and decoded canonical document, so packing does not
-  bypass limits. `Idempotency-Key` is the SHA-256 of **decoded canonical JSON**, without
-  `fingerprints_encoding` (`sort_keys=True`, compact separators, Python's default ASCII
-  escaping). HTTP 202 returns the durable state (`queued`,
-  `processing` or `pending_metadata`), not a publication acknowledgement.
-  HTTP 200 `processed` acknowledges an already published duplicate.
-- `GET /api/v1/dejavu/submissions/{id}`: processing state, attempts, explicit failure
-  and published reference ID. A terminally failed repeated submission returns HTTP 409.
-- `GET /api/v1/dejavu/capabilities`: upload-authenticated supported API major,
-  acoustic formats, landmark encodings and document-size limit. Deploy the updated receiver
-  and reconfigure gateway routes before updating the producer to library 0.3.0.
-  This compatible addition keeps `/api/v1`; an old receiver is explicitly rejected by
-  the compact producer, not silently treated as supporting the codec.
-- `POST /api/v1/dejavu/recognize?sample_rate=48000&channels=1`:
-  `application/octet-stream`, little-endian float32 PCM, 3 to 15 seconds,
-  8 to 192 kHz, one or two channels. No audio file/container decoding.
-  Returns `matched`, `no_match` or `ambiguous`; `match` is null unless matched.
-  With the optional `include_candidates=true`, an `ambiguous` response also includes
-  `candidates`, containing at most two individually qualified entries with `metadata`,
-  `reference_id` and `match_fraction`. This fraction is the proportion of query landmarks matching a consistent
-  offset, not the probability that a recording is correct. Without the option, responses are
-  unchanged. `no_match` does not return candidates. Deploy the updated fingerprint API to all
-  replicas before updating the recognition app, which requests this option.
-- `POST /api/v1/dejavu/recognize/landmarks`: read-authenticated JSON query with
-  precomputed capture-relative landmarks, at most 10,000 pairs and 512,000 bytes.
-  Uses the same recognition result, thresholds, backend request budget and
-  concurrency slots as PCM; see [client-side extraction](#client-side-landmark-recognition).
+- `POST /api/v1/dejavu/submissions`: v2 JSON document, max 36,000,000 bytes and 1,000,000 landmarks, up to 30 minutes of complete coverage. Legacy v1 documents retain their 2,000,000-byte / 100,000-landmark / three-window limits. Legacy pairs and compact `sha1-80-offset-delta-v1` documents are accepted. Size limits apply to the upload and decoded canonical document, so packing does not bypass limits. `Idempotency-Key` is the SHA-256 of **decoded canonical JSON**, without `fingerprints_encoding` (`sort_keys=True`, compact separators, Python's default ASCII escaping). HTTP 202 returns the durable state (`queued`, `processing` or `pending_metadata`), not a publication acknowledgement. HTTP 200 `processed` acknowledges an already published duplicate.
+- `GET /api/v1/dejavu/submissions/{id}`: processing state, attempts, explicit failure and published reference ID. A terminally failed repeated submission returns HTTP 409.
+- `GET /api/v1/dejavu/capabilities`: upload-authenticated supported API major, acoustic formats, landmark encodings and document-size limit. Deploy the updated receiver and reconfigure gateway routes before updating the producer to library 0.3.0. This compatible addition keeps `/api/v1`; an old receiver is explicitly rejected by the compact producer, not silently treated as supporting the codec.
+- `POST /api/v1/dejavu/recognize?sample_rate=48000&channels=1`: `application/octet-stream`, little-endian float32 PCM, 3 to 15 seconds, 8 to 192 kHz, one or two channels. No audio file/container decoding. Returns `matched`, `no_match` or `ambiguous`; `match` is null unless matched. With the optional `include_candidates=true`, an `ambiguous` response also includes `candidates`, containing at most two individually qualified entries with `metadata`, `reference_id` and `match_fraction`. This fraction is the proportion of query landmarks matching a consistent offset, not the probability that a recording is correct. Without the option, responses are unchanged. `no_match` does not return candidates. Deploy the updated fingerprint API to all replicas before updating the recognition app, which requests this option.
+- `POST /api/v1/dejavu/recognize/landmarks`: read-authenticated JSON query with precomputed capture-relative landmarks, at most 10,000 pairs and 512,000 bytes. Uses the same recognition result, thresholds, backend request budget and concurrency slots as PCM; see [client-side extraction](#client-side-landmark-recognition).
 - `GET /health`: 503 if the ingestion worker has stopped.
-- `GET /api/v1/dejavu/statistics`: read-key authenticated counts of logical recordings,
-  acoustic references (including retained variants), uploads by queue state including
-  `pending_metadata`, and worker status. References are grouped as one recording only when
-  their recording MBID was verified by the current MusicBrainz verification version; uncertain
-  or unverified references remain separate. A recording is full if any searchable variant is
-  fully covered, partial if it has searchable variants but none is full, and excluded only if
-  none of its variants is searchable. The [recognition app](operations/recognition.md) uses
-  only the searchable recording count.
+- `GET /api/v1/dejavu/statistics`: read-key authenticated counts of logical recordings, acoustic references (including retained variants), uploads by queue state including `pending_metadata`, and worker status. References are grouped as one recording only when their recording MBID was verified by the current MusicBrainz verification version; uncertain or unverified references remain separate. A recording is full if any searchable variant is fully covered, partial if it has searchable variants but none is full, and excluded only if none of its variants is searchable.
+- `GET /api/v1/dejavu/statistics/recordings`: read-key authenticated searchable logical recording count, without calculating coverage or upload statistics. The [recognition app](operations/recognition.md) uses this endpoint. Deploy the updated fingerprint API and configure gateway routes before updating the recognition app.
 
 Coverage is computed from stored windows rather than a separate stored coverage flag. Full coverage means the union of windows starts at zero, has no gaps and reaches the exact track duration in samples; even small unsampled gaps count as partial. This describes sampled audio, not guaranteed recognition of every passage. New v2 references have full coverage; legacy references usually have partial coverage because only three windows were analyzed. Different acoustic references with the same verified recording MBID count as one logical recording but remain separate acoustic variants. References without a verified MBID count separately; matching titles, artists, durations or ISRCs alone never merge records. Duplicate uploads of an identical reference still count once. Queue counts describe submissions, not recordings or analyses still running inside MA before upload.
 

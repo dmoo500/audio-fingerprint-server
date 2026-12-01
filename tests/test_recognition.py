@@ -109,16 +109,8 @@ def test_facade_keeps_credentials_and_internal_metadata_on_server() -> None:
         assert request.headers["X-API-Key"] == "r" * 32
         assert request.headers["X-Application-Key"] == "a" * 32
         assert "Cookie" not in request.headers
-        if request.url.path.endswith("statistics"):
-            return httpx.Response(
-                200,
-                json={
-                    "recordings": {"total": 42, "excluded": 9},
-                    "submissions": {"failed": 7},
-                    "worker_available": True,
-                    "references": {"total": 100},
-                },
-            )
+        if request.url.path == "/api/v1/dejavu/statistics/recordings":
+            return httpx.Response(200, json={"recordings": 42})
         assert dict(request.url.params) == {
             "sample_rate": "8000",
             "channels": "1",
@@ -474,7 +466,7 @@ def test_count_failure_is_explicit_and_backed_off(monkeypatch: pytest.MonkeyPatc
 
     def upstream(_: httpx.Request) -> httpx.Response:
         calls.append(1)
-        return httpx.Response(200, json={"recordings": {"total": -1}})
+        return httpx.Response(200, json={"recordings": -1})
 
     with TestClient(create_app(settings(), transport=httpx.MockTransport(upstream))) as client:
         assert client.get("/api/statistics").status_code == 502
@@ -546,7 +538,7 @@ def test_statistics_cache_expires_without_showing_stale_success(
         calls.append(1)
         if len(calls) > 1:
             raise httpx.ConnectError("unreachable")
-        return httpx.Response(200, json={"recordings": {"total": 42}})
+        return httpx.Response(200, json={"recordings": 42})
 
     with TestClient(create_app(settings(), transport=httpx.MockTransport(upstream))) as client:
         assert client.get("/api/statistics").json() == {"recordings": 42}

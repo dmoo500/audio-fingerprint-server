@@ -20,9 +20,7 @@ uv run --no-sync python -m fingerprint_server.aiohttp_runner fingerprint_server.
 
 Keep these keys privately for your session. Set the MA provider's URL to `http://localhost:8097` and its API key to `FP_UPLOAD_KEY` when MA runs on the same machine. MA in another container needs a reachable HTTPS destination; localhost there means that container, not this host. Do not relax the MA provider's HTTP guard.
 
-The API port no longer serves a microphone page. For browser recognition, start
-the [standalone recognition app](recognition.md) and open <http://127.0.0.1:8100>.
-The app supplies its read credentials server-side; visitors do not enter keys.
+The API port no longer serves a microphone page. For browser recognition, start the [standalone recognition app](recognition.md) and open <http://127.0.0.1:8100>. The app supplies its read credentials server-side; visitors do not enter keys.
 
 Enable sharing in MA **before** analyzing reference tracks. Old private analyses are not backfilled. The reference database must contain the song and the captured passage must overlap indexed audio. New full-track references have no sampling gaps; legacy references remain only partially covered.
 
@@ -32,18 +30,7 @@ Enable sharing in MA **before** analyzing reference tracks. Old private analyses
 
 The HTTP runner loads the packaged `fingerprint_server/logging.json` in Docker and native runs. Console output contains Unix epoch seconds with millisecond precision, severity, logger name and message. For example: `1794764000.125 INFO: [fingerprint_server.worker] ...`. Gateway access logs are JSON with numeric Unix `timestamp`, `level`, method, path and status; Nginx/APISIX native diagnostic logs retain their own format.
 
-Backend access lines include elapsed application time, for example
-`"POST /api/v1/dejavu/submissions HTTP/1.1" 202 duration_ms=42.31 complete=true`.
-The monotonic timer includes request-body handling and sending the response
-through the application, not gateway/network transit or subsequent asynchronous
-worker processing. `complete=false` indicates an interrupted response or failure;
-when no response status was sent, the log reports 500. Query strings and
-credentials are omitted. Gateway JSON access logs additionally report
-`duration_seconds` (whole gateway request) and `upstream_seconds` (backend
-response time, or `"-"` when no backend was contacted). These are seconds,
-unlike the backend's `duration_ms`. Restart the gateway after changing its
-log format. Packaged logging suppresses Uvicorn's duplicate,
-untimed access lines; the duration lines also work in native development runs.
+Backend access lines include elapsed application time, for example `"POST /api/v1/dejavu/submissions HTTP/1.1" 202 duration_ms=42.31 complete=true`. The monotonic timer includes request-body handling and sending the response through the application, not gateway/network transit or subsequent asynchronous worker processing. `complete=false` indicates an interrupted response or failure; when no response status was sent, the log reports 500. Query strings and credentials are omitted. Gateway JSON access logs additionally report `duration_seconds` (whole gateway request) and `upstream_seconds` (backend response time, or `"-"` when no backend was contacted). These are seconds, unlike the backend's `duration_ms`. Restart the gateway after changing its log format. Packaged logging suppresses Uvicorn's duplicate, untimed access lines; the duration lines also work in native development runs.
 
 The optional APISIX deployment applies an IP-based global rule before route authentication: five requests per second with burst capacity ten, and at most eight concurrent in-flight requests per direct peer IP, with excess requests rejected using HTTP 429. Existing per-consumer route quotas still apply. The shared IP budget also covers public routes and invalid credentials; clients behind the same NAT share it. These controls are local to the gateway instance, not a distributed quota.
 
@@ -57,58 +44,26 @@ The build context is the parent directory; use the clone directory name shown ab
 
 SQLite/WAL remains the default and requires **one application process**. PostgreSQL supports a combined process or separate API/worker roles, plus an [opt-in two-API deployment](replicas.md) behind APISIX; ingestion still has exactly one worker. Never delete the SQLite volume during upgrades; back up the database with SQLite's backup API (or with the service stopped), not by copying a live database without its WAL. Startup upgrades recognized older SQLite databases before starting the worker or serving requests; see the version and recovery policy below. Incomplete historical references remain excluded from recognition and their formerly processed uploads become `pending_metadata`. Malformed historical coverage is counted as partial for otherwise complete references.
 
-The SQLite service takes an exclusive operating-system lock before any migration
-or interrupted-job recovery. A second service using the same database fails
-startup without requeuing the active worker's submissions. The separate Admin
-process can still access the database. The lock is held through worker shutdown
-and outstanding blocking work; process exit also releases it.
+The SQLite service takes an exclusive operating-system lock before any migration or interrupted-job recovery. A second service using the same database fails startup without requeuing the active worker's submissions. The separate Admin process can still access the database. The lock is held through worker shutdown and outstanding blocking work; process exit also releases it.
 
-This guard requires Linux or macOS and a local filesystem with working `flock`
-semantics. Do not place the SQLite database on a network filesystem, give the
-same database different hard-link names, or delete its adjacent `.lock` file
-while a service is running. The empty lock file remains after shutdown and is
-not a stale lock. Older service versions do not honor it, so stop them before
-activating the updated service. It does not protect against manual offline tools
-or other programs that ignore the service lock.
+This guard requires Linux or macOS and a local filesystem with working `flock` semantics. Do not place the SQLite database on a network filesystem, give the same database different hard-link names, or delete its adjacent `.lock` file while a service is running. The empty lock file remains after shutdown and is not a stale lock. Older service versions do not honor it, so stop them before activating the updated service. It does not protect against manual offline tools or other programs that ignore the service lock.
 
 Never run two receiver workers against the same database. Keep credentials, collection backups and machine-specific Compose overrides outside version control. If MA already binds port 8097, use a local override for the gateway's published port; do not publish the backend.
 
 ### MusicBrainz capacity planning before public operation
 
-An optional, separately operated MusicBrainz mirror is a future capacity option,
-not part of this deployment. The worker currently uses direct recording-ID and
-ISRC lookups, so indexed full-text search is not required for its present calls.
-Measure time spent on uncached lookups versus landmark publication before
-provisioning a mirror; neither more APIs nor a mirror alone proves higher
-ingestion throughput.
+An optional, separately operated MusicBrainz mirror is a future capacity option, not part of this deployment. The worker currently uses direct recording-ID and ISRC lookups, so indexed full-text search is not required for its present calls. Measure time spent on uncached lookups versus landmark publication before provisioning a mirror; neither more APIs nor a mirror alone proves higher ingestion throughput.
 
-The client accepts `FP_MUSICBRAINZ_BASE_URL`, but still paces uncached requests
-at 1.1-second intervals for every endpoint. A mirror therefore also needs a
-tested, explicitly bounded private-endpoint request policy before we can use
-its additional capacity. Keep caching and error cooldowns. Do not silently
-fall back to the public API with a higher private-mirror request budget.
+The client accepts `FP_MUSICBRAINZ_BASE_URL`, but still paces uncached requests at 1.1-second intervals for every endpoint. A mirror therefore also needs a tested, explicitly bounded private-endpoint request policy before we can use its additional capacity. Keep caching and error cooldowns. Do not silently fall back to the public API with a higher private-mirror request budget.
 
-The [official mirror deployment](https://github.com/metabrainz/musicbrainz-docker)
-lists approximately two CPU threads, 4 GB RAM and 100 GB disk without indexed
-search; allow additional space for imports, backups and upgrades. Confirm the
-chosen release's architecture support and actual collection size on the target
-host. Keep its database, credentials, volumes and release lifecycle separate
-from the fingerprint database.
+The [official mirror deployment](https://github.com/metabrainz/musicbrainz-docker) lists approximately two CPU threads, 4 GB RAM and 100 GB disk without indexed search; allow additional space for imports, backups and upgrades. Confirm the chosen release's architecture support and actual collection size on the target host. Keep its database, credentials, volumes and release lifecycle separate from the fingerprint database.
 
 Before enabling it for public operation, plan:
 
-- Initial MusicBrainz dump import and hourly
-  [Live Data Feed](https://musicbrainz.org/doc/Live_Data_Feed) replication, with
-  a private MetaBrainz token and the appropriate personal/noncommercial or
-  commercial usage arrangement.
+- Initial MusicBrainz dump import and hourly [Live Data Feed](https://musicbrainz.org/doc/Live_Data_Feed) replication, with a private MetaBrainz token and the appropriate personal/noncommercial or commercial usage arrangement.
 - Monitoring of replication lag, lookup errors, disk space and backup recovery.
-- Pinned mirror releases and the upstream
-  [release-specific upgrade procedure](https://github.com/metabrainz/musicbrainz-docker/releases):
-  data replication, application upgrades, schema migrations and PostgreSQL
-  major upgrades are separate operations, not automatic image replacements.
-- A maintenance plan that retains queued submissions while verification is
-  unavailable; recognition against already published references does not
-  require a live MusicBrainz request.
+- Pinned mirror releases and the upstream [release-specific upgrade procedure](https://github.com/metabrainz/musicbrainz-docker/releases): data replication, application upgrades, schema migrations and PostgreSQL major upgrades are separate operations, not automatic image replacements.
+- A maintenance plan that retains queued submissions while verification is unavailable; recognition against already published references does not require a live MusicBrainz request.
 
 ### Optional PostgreSQL backend
 
@@ -147,10 +102,7 @@ Only the ingestion owner recovers interrupted jobs and applies verification-mode
 
 Import SQLite with the [offline migration tool](../benchmarks/postgresql-runtime.md#offline-migration), not by merely changing `FP_DATABASE_BACKEND`. Its PostgreSQL format 3 is the runtime's row layout; select its destination schema explicitly. After import, run PostgreSQL `VACUUM (ANALYZE)` on the target tables using the target schema's search path before measuring recognition performance. A production switch still needs a separately approved final snapshot, recognition comparison and rollback/reconciliation plan. Do not resume writes on both copies.
 
-The [database migration guide](database-migration.md) covers both directions.
-The reverse exporter produces a new, checked SQLite schema 11 file containing
-the current PostgreSQL collection, including later changes, while all
-PostgreSQL API/worker roles are stopped. It never merges or overwrites databases.
+The [database migration guide](database-migration.md) covers both directions. The reverse exporter produces a new, checked SQLite schema 11 file containing the current PostgreSQL collection, including later changes, while all PostgreSQL API/worker roles are stopped. It never merges or overwrites databases.
 
 An isolated [full-collection runtime and restore rehearsal](../benchmarks.md#full-collection-runtime-and-restore-rehearsal) has passed on the local setup. It validated import, sampled recognition parity, real API/worker subprocesses, worker recovery, synthetic housekeeping and complete dump/restore content checks without switching the live installation. PostgreSQL still used about 2.22 times the occupied SQLite space, before WAL and backups. Repeat the rehearsal on the intended destination before treating those local timings as deployment expectations.
 

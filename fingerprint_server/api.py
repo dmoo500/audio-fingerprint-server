@@ -244,6 +244,12 @@ def create_router() -> web.RouteTableDef:
         result["worker_available"] = await worker_available(request)
         return web.json_response(result)
 
+    @router.get("/api/v1/dejavu/statistics/recordings", allow_head=False)
+    async def searchable_recordings(request: web.Request) -> web.Response:
+        await authorize(request, "statistics")
+        count = await run_sync(request.app[STORE].searchable_recordings)
+        return web.json_response({"recordings": count})
+
     @router.get("/api/v1/dejavu/capabilities", allow_head=False)
     async def capabilities(request: web.Request) -> web.Response:
         await authorize(request, "upload")

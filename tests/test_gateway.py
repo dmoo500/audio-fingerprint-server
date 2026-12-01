@@ -45,6 +45,7 @@ def test_gateway_configuration_fails_closed(tmp_path: Path, options: dict[str, o
         ("POST", "/api/v1/dejavu/recognize?sample_rate=44100", READ),
         ("POST", "/api/v1/dejavu/recognize/landmarks", READ),
         ("GET", "/api/v1/dejavu/statistics", READ),
+        ("GET", "/api/v1/dejavu/statistics/recordings", READ),
     ],
 )
 async def test_every_protected_route_requires_both_tokens(
@@ -192,6 +193,7 @@ def test_gateway_routes_enforce_personal_scope_and_preserve_application_header(
         "recognize",
         "recognize-landmarks",
         "statistics",
+        "statistics-recordings",
         "artwork",
         "public",
     }
@@ -204,6 +206,7 @@ def test_gateway_routes_enforce_personal_scope_and_preserve_application_header(
         ("recognize", "read", READ),
         ("recognize-landmarks", "read", READ),
         ("statistics", "read", READ),
+        ("statistics-recordings", "read", READ),
         ("artwork", "read", READ),
     ]:
         plugins = routes[name]["plugins"]
@@ -212,6 +215,7 @@ def test_gateway_routes_enforce_personal_scope_and_preserve_application_header(
         assert plugins["limit-count"]["key"] == "consumer_name"
         assert plugins["proxy-rewrite"]["headers"]["set"] == {"X-API-Key": secret}
         assert "X-Application-Key" not in plugins["proxy-rewrite"]["headers"]["remove"]
+    assert routes["statistics-recordings"]["uri"] == "/api/v1/dejavu/statistics/recordings"
     assert not any("/consumers/" in request.url.path for request in requests)
     assert APPLICATION not in "".join(request.content.decode() for request in requests)
     admission = [

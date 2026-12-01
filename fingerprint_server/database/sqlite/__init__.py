@@ -34,7 +34,7 @@ from fingerprint_server.database.logic import (
 from fingerprint_server.database.logic import (
     initial_submission_state as initial_submission_state,
 )
-from fingerprint_server.database.metrics import initialize_metrics
+from fingerprint_server.database.metrics import initialize_metrics, searchable_recordings
 from fingerprint_server.database.notifications import notify_sqlite, track_changes
 from fingerprint_server.database.review_schema import REVIEW_TABLE
 from fingerprint_server.database.sqlite.migrations import (
@@ -257,6 +257,11 @@ class Store(StoreQueueMixin):
                     f"WHERE state={SubmissionState.QUEUED.value} "
                     "AND background_kind=1"
                 )
+
+    def searchable_recordings(self) -> int:
+        """Return the number of searchable logical recordings."""
+        with self.connect() as db:
+            return searchable_recordings(db)
 
     def statistics(self) -> dict[str, Any]:
         """Count acoustic references, logical recordings and uploads by coverage and state."""

@@ -79,6 +79,10 @@ class Statistics(BaseModel):
     worker_available: bool
 
 
+class SearchableRecordings(BaseModel):
+    recordings: int = Field(ge=0, description="Searchable logical recordings.")
+
+
 class Match(BaseModel):
     reference_id: str
     matched_landmarks: int
@@ -176,6 +180,7 @@ def build_schema(gateway: bool = True) -> dict[str, Any]:
         SubmissionStatus,
         Capabilities,
         Statistics,
+        SearchableRecordings,
         Recognition,
         Error,
         Submission,
@@ -212,6 +217,13 @@ def build_schema(gateway: bool = True) -> dict[str, Any]:
     operations: dict[str, tuple[str, type[BaseModel], str, str | None, str]] = {
         "/health": ("get", Health, "health", None, "Health"),
         "/api/v1/dejavu/statistics": ("get", Statistics, "getStatistics", "read", "Statistics"),
+        "/api/v1/dejavu/statistics/recordings": (
+            "get",
+            SearchableRecordings,
+            "getSearchableRecordings",
+            "read",
+            "Searchable Recordings",
+        ),
         "/api/v1/dejavu/artwork/{reference}": ("get", Artwork, "getArtwork", "read", "Artwork"),
         "/api/v1/dejavu/capabilities": (
             "get",

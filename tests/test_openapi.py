@@ -12,6 +12,7 @@ from fingerprint_server.openapi import (
     Error,
     Health,
     Recognition,
+    SearchableRecordings,
     Statistics,
     SubmissionReceipt,
     SubmissionStatus,
@@ -24,7 +25,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def test_published_schema_matches_generated_contract() -> None:
     schema = build_schema()
     assert json.loads((ROOT / "openapi.json").read_text()) == schema
-    assert len(schema["paths"]) == 9
+    assert len(schema["paths"]) == 10
     assert schema["paths"]["/api/v1/dejavu/artwork/{reference}"]["get"]["security"] == [
         {"PersonalKey": [], "ApplicationKey": []}
     ]
@@ -94,6 +95,10 @@ async def test_declared_models_describe_actual_responses(tmp_path: Path) -> None
         Health.model_validate(response.json())
         response = await client.get("/api/v1/dejavu/statistics", headers={"X-API-Key": READ})
         Statistics.model_validate(response.json())
+        response = await client.get(
+            "/api/v1/dejavu/statistics/recordings", headers={"X-API-Key": READ}
+        )
+        SearchableRecordings.model_validate(response.json())
         response = await client.get("/api/v1/dejavu/capabilities", headers={"X-API-Key": UPLOAD})
         Capabilities.model_validate(response.json())
         body, identifier = canonical(document())

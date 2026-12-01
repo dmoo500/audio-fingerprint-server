@@ -4,10 +4,7 @@
 
 ## Benchmark results and shipped optimizations
 
-These are local prototype measurements, not performance guarantees. Storage,
-document size, lookup latency and recognition accuracy measure different things;
-do not combine them into one improvement percentage. Each topic retains its
-dataset, environment, dates and limitations.
+These are local prototype measurements, not performance guarantees. Storage, document size, lookup latency and recognition accuracy measure different things; do not combine them into one improvement percentage. Each topic retains its dataset, environment, dates and limitations.
 
 | Topic | What you will find |
 | --- | --- |
@@ -19,9 +16,7 @@ dataset, environment, dates and limitations.
 
 ### Latest full-collection comparison
 
-The 2026-11-17 rehearsal used 837 references and 56,878,950 landmarks.
-PostgreSQL occupied **7.083 GiB**, compared with **3.189 GiB** of occupied SQLite
-pages: **2.22 times** as much. Neither figure includes backups or WAL.
+The 2026-11-17 rehearsal used 837 references and 56,878,950 landmarks. PostgreSQL occupied **7.083 GiB**, compared with **3.189 GiB** of occupied SQLite pages: **2.22 times** as much. Neither figure includes backups or WAL.
 
 ```mermaid
 xychart-beta
@@ -31,11 +26,7 @@ xychart-beta
     bar [3.189, 7.083]
 ```
 
-Warm runtime lookup medians were 118.36 ms for SQLite and 125.04 ms for
-PostgreSQL. Fifty sampled outcomes agreed, including four candidate-limit
-rejections. This was not a microphone accuracy or sustained-load test.
-See the [complete runtime rehearsal](benchmarks/postgresql-runtime.md#full-collection-runtime-and-restore-rehearsal)
-for methodology, backup checks and operational limits.
+Warm runtime lookup medians were 118.36 ms for SQLite and 125.04 ms for PostgreSQL. Fifty sampled outcomes agreed, including four candidate-limit rejections. This was not a microphone accuracy or sustained-load test. See the [complete runtime rehearsal](benchmarks/postgresql-runtime.md#full-collection-runtime-and-restore-rehearsal) for methodology, backup checks and operational limits.
 
 ## Topic shortcuts
 
@@ -43,8 +34,7 @@ The headings below retain links from earlier documentation versions.
 
 ### Database storage
 
-[SQLite measurements and growth](benchmarks/sqlite-storage.md) ·
-[PostgreSQL layout comparison](benchmarks/postgresql-layout.md)
+[SQLite measurements and growth](benchmarks/sqlite-storage.md) · [PostgreSQL layout comparison](benchmarks/postgresql-layout.md)
 
 #### Experimental PostgreSQL comparison
 
@@ -52,8 +42,7 @@ The headings below retain links from earlier documentation versions.
 
 #### PostgreSQL layout and migration investigation
 
-[Layout experiments](benchmarks/postgresql-layout.md#postgresql-layout-and-migration-investigation) ·
-[Offline migration](benchmarks/postgresql-runtime.md#offline-migration)
+[Layout experiments](benchmarks/postgresql-layout.md#postgresql-layout-and-migration-investigation) · [Offline migration](benchmarks/postgresql-runtime.md#offline-migration)
 
 #### Full-collection runtime and restore rehearsal
 

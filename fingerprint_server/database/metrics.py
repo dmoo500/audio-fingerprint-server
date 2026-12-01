@@ -50,6 +50,15 @@ FROM reference_tracks
 """
 
 
+def searchable_recordings(db: sqlite3.Connection | Connection[dict[str, Any]]) -> int:
+    """Count searchable logical recordings."""
+    row = db.execute(
+        f"SELECT {SEARCHABLE_RECORDINGS_COUNT} AS count FROM reference_tracks"
+    ).fetchone()
+    assert row is not None
+    return int(row["count"])
+
+
 def initialize_metrics(db: sqlite3.Connection | Connection[dict[str, Any]]) -> None:
     """Create the metrics table and preserve older samples during its additive upgrade."""
     if not isinstance(db, sqlite3.Connection):

@@ -527,12 +527,19 @@ async def test_statistics_empty_and_authenticated(client: httpx.AsyncClient) -> 
         },
         "worker_available": True,
     }
+    count_url = "/api/v1/dejavu/statistics/recordings"
+    assert (await client.get(count_url)).status_code == 401
+    assert (await client.get(count_url, headers={"X-API-Key": UPLOAD})).status_code == 401
+    count = await client.get(count_url, headers={"X-API-Key": READ})
+    assert count.json() == {"recordings": 0}
 
 
 async def test_statistics_do_not_consume_recognition_budget(client: httpx.AsyncClient) -> None:
     """Regular dashboard refreshes must not prevent microphone recognition."""
     for _ in range(30):
-        response = await client.get("/api/v1/dejavu/statistics", headers={"X-API-Key": READ})
+        response = await client.get(
+            "/api/v1/dejavu/statistics/recordings", headers={"X-API-Key": READ}
+        )
         assert response.status_code == 200
     response = await client.get("/api/v1/dejavu/statistics", headers={"X-API-Key": READ})
     assert response.status_code == 429
