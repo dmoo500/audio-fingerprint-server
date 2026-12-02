@@ -497,6 +497,20 @@ describe("overview", () => {
     );
     const wrapper = mount(Overview, { props: { snapshot } });
     await flushPromises();
+    const cards = wrapper.findAll(".stats .card");
+    const success = cards.find((card) =>
+      card.text().includes("Cached lookup success"),
+    );
+    const coverage = cards.find((card) =>
+      card.text().startsWith("Cached covers"),
+    );
+    expect(success?.text()).toContain(
+      "Cover URLs found / completed cached lookups",
+    );
+    expect(coverage?.text()).toContain("3 / 10");
+    expect(coverage?.text()).toContain(
+      "References with a cover URL / eligible references",
+    );
     expect(wrapper.text()).toContain(
       (0.75).toLocaleString(undefined, {
         style: "percent",
@@ -508,6 +522,9 @@ describe("overview", () => {
     expect(wrapper.text()).toContain("3 not yet looked up");
     expect(wrapper.text()).toContain("1 expired results awaiting a new lookup");
     expect(wrapper.text()).toContain("Not counted as completed lookups");
+    expect(wrapper.text()).toContain(
+      "Background lookups of uncached references pause when the cache reaches 3,072 entries. Requested covers can still be looked up until the overall cache limit is reached.",
+    );
     wrapper.unmount();
   });
 

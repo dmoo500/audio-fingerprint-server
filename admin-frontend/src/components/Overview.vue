@@ -190,7 +190,7 @@ onMounted(() => {
     <template v-if="artwork">
       <div class="grid stats">
         <div class="card">
-          <span class="subheader">Resolved lookups</span>
+          <span class="subheader">Cached lookup success</span>
           <strong>{{
             artworkRate === null
               ? "Not measured"
@@ -199,15 +199,18 @@ onMounted(() => {
                   maximumFractionDigits: 1,
                 })
           }}</strong>
-          <small>Ready covers / completed cached lookups</small>
+          <small>Cover URLs found / completed cached lookups</small>
         </div>
         <div class="card">
-          <span class="subheader">References with a cached cover</span>
+          <span class="subheader">Cached covers</span>
           <strong
             >{{ artwork.ready.toLocaleString() }} /
             {{ artwork.eligible.toLocaleString() }}</strong
           >
-          <small>Published references with recording ID and album</small>
+          <small>References with a cover URL / eligible references</small>
+          <small
+            >Eligible: published references with recording ID and album</small
+          >
         </div>
         <div class="card">
           <span class="subheader">Completed without a cover</span>
@@ -229,6 +232,11 @@ onMounted(() => {
         lookup. Completed results without a cover include missing artwork,
         ambiguous albums and bounded searches. This bounded, expiring cache is
         not a lifetime success rate or a count of unique albums.
+      </p>
+      <p class="muted">
+        Background lookups of uncached references pause when the cache reaches
+        3,072 entries. Requested covers can still be looked up until the overall
+        cache limit is reached.
       </p>
       <p v-if="artwork.unknown" class="muted">
         {{ artwork.unknown.toLocaleString() }} cached results have an unknown

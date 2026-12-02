@@ -34,10 +34,12 @@ The available windows are the last hour, 24 hours, 7 days, 30 days, 365 days and
 
 **Album artwork** separates two measurements:
 
-- **Resolved lookups** is ready covers divided by ready plus missing results in the current cache. Pending jobs, temporary failures, expired results and references without a cached lookup are excluded. No completed results means **Not measured**, not 0%.
-- **References with a cached cover** compares ready entries with all published references that have a recording ID and album and are eligible for lookup. Several acoustic variants can count separately; this is not an album count.
+- **Cached lookup success** is cached cover URLs divided by ready plus missing results in the current cache. Pending jobs, temporary failures, expired results and references without a cached lookup are excluded. No completed results means **Not measured**, not 0%.
+- **Cached covers** compares references with a cached cover URL to all published references that have a recording ID and album and are eligible for lookup. Several acoustic variants can count separately; this is not an album count.
 
 The panel also shows missing results, pending/temporarily unavailable requests, expired results and references without a cached lookup. The bounded, expiring cache does not provide a lifetime success rate or measure whether a browser successfully displayed the image. Missing results include ambiguous albums and searches stopped at the safety limit, not only albums without artwork. Eligible references are partitioned into ready, missing, pending, temporarily unavailable, expired, not-yet-looked-up and unknown-state results. The panel reports unknown states separately when present. Background lookups run when the worker is idle, and MusicBrainz outages or cooldowns can delay them.
+
+Background lookups of uncached references pause when the cache reaches 3,072 entries. Requested covers can still be looked up, subject to the overall cache limit.
 
 ### MusicBrainz reviews
 
