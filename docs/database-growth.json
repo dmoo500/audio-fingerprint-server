@@ -12,7 +12,8 @@
       {"label": "5", "size_mib": 3336.75, "size_basis": "file", "references": 846, "landmarks": 57377988, "source": "2026-11-17 isolated compact-runtime rehearsal; new verified SQLite export file size (occupied pages not separately measured), including synthetic changes; not a current live export"},
       {"label": "6", "size_mib": 6673.21, "references": 1714, "landmarks": 116999128, "source": "2026-11-19T22:14:17Z live SQLite after PostgreSQL cutover; one read transaction measured 1708619 pages, 278 free pages, 4096 bytes per page, and exact counts"},
       {"label": "7", "size_mib": 12111.45, "references": 3852, "landmarks": 265109078, "source": "2026-11-27 consistent SQLite schema 11 backup; read-only measurement of 5696109 pages, 2595577 free pages, 4096 bytes per page, and exact counts"},
-      {"label": "8", "size_mib": 16106.28, "references": 4939, "landmarks": 344917244, "source": "2026-11-30T06:05:21Z live SQLite schema 11; one read transaction measured 5696109 pages, 1572901 free pages, 4096 bytes per page, and exact counts; excludes WAL"}
+      {"label": "8", "size_mib": 16106.28, "references": 4939, "landmarks": 344917244, "source": "2026-11-30T06:05:21Z live SQLite schema 11; one read transaction measured 5696109 pages, 1572901 free pages, 4096 bytes per page, and exact counts; excludes WAL"},
+      {"label": "9", "size_mib": 22076.37, "references": 6668, "landmarks": 471871662, "source": "2026-12-04T18:30:15Z live SQLite schema 11; one read transaction measured 5696109 pages, 44558 free pages, 4096 bytes per page, and exact counts; excludes WAL"}
     ]
   },
   "psql": {
