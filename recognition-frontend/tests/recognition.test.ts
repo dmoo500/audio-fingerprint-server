@@ -482,10 +482,53 @@ describe("recognition page", () => {
       ),
     );
     expect(wrapper.get("#listen").attributes("disabled")).toBeDefined();
+    expect(wrapper.find(".count-loading").exists()).toBe(false);
+    expect(wrapper.get("#recordings").attributes("aria-busy")).toBe("false");
+    expect(wrapper.get("#count-status").text()).toBe(
+      "The collection count is temporarily unavailable.",
+    );
+    expect(fetchMock.mock.calls.some(([url]) => url === "/api/statistics")).toBe(
+      false,
+    );
     available = true;
     await vi.advanceTimersByTimeAsync(10000);
     expect(wrapper.get("#listen").attributes("disabled")).toBeUndefined();
     expect(wrapper.get("#availability").attributes("hidden")).toBeDefined();
+    expect(wrapper.get("#recordings").text()).toBe((1234).toLocaleString());
+  });
+
+  it("stops an in-flight collection check during an outage and resumes after recovery", async () => {
+    vi.useFakeTimers();
+    let available = true;
+    let attempts = 0;
+    let firstSignal: AbortSignal | undefined;
+    fetchMock.mockImplementation(async (url: string, options?: RequestInit) => {
+      if (url === "/api/availability") return json({ available });
+      if (url !== "/api/statistics") return json({ enabled: false });
+      if (++attempts > 1) return json({ recordings: 1234 });
+      firstSignal = options?.signal ?? undefined;
+      return new Promise((_resolve, reject) => {
+        firstSignal?.addEventListener("abort", () =>
+          reject(new DOMException("Aborted", "AbortError")),
+        );
+      });
+    });
+    wrapper = mount(App);
+    await flushPromises();
+    expect(wrapper.find(".count-loading").exists()).toBe(true);
+    available = false;
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(firstSignal?.aborted).toBe(true);
+    expect(wrapper.find(".count-loading").exists()).toBe(false);
+    expect(wrapper.get("#count-status").text()).toContain(
+      "temporarily unavailable",
+    );
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(attempts).toBe(1);
+    available = true;
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(attempts).toBe(2);
+    expect(wrapper.get("#recordings").text()).toBe((1234).toLocaleString());
   });
 
   it("does not reuse an availability response from before a visibility change", async () => {

@@ -4,27 +4,42 @@ export function useServiceStatus() {
   const available = ref(false);
   const availabilityMessage = ref("Checking recognition availability…");
   const count = ref("—");
-  const countMessage = ref("Checking the collection…");
-  const countPending = ref(true);
+  const countMessage = ref("Waiting for recognition availability…");
+  const countPending = ref(false);
   let active = true;
   let generation = 0;
+  let countGeneration = 0;
   let countLoading = false;
   let countRetries = 0;
   let countRetryAt = 0;
   let availabilityLoading = false;
   let countTimer: ReturnType<typeof setTimeout> | undefined;
   let availabilityTimer: ReturnType<typeof setTimeout> | undefined;
+  let countController: AbortController | undefined;
 
   function setAvailable(value: boolean) {
+    const wasAvailable = available.value;
     available.value = value;
     availabilityMessage.value = value
       ? ""
       : "Recognition is temporarily unavailable. We may be doing maintenance; please try again shortly.";
+    if (!value) {
+      countGeneration++;
+      clearTimeout(countTimer);
+      countController?.abort();
+      countPending.value = false;
+      countMessage.value =
+        count.value === "—"
+          ? "The collection count is temporarily unavailable."
+          : "Showing the last known count. The update is temporarily unavailable.";
+    } else if (!wasAvailable) {
+      void loadCount();
+    }
   }
 
   async function loadCount() {
     clearTimeout(countTimer);
-    if (!active || document.hidden || countLoading) return;
+    if (!active || document.hidden || !available.value || countLoading) return;
     if (Date.now() < countRetryAt) {
       countPending.value = true;
       countTimer = setTimeout(loadCount, countRetryAt - Date.now());
@@ -34,14 +49,21 @@ export function useServiceStatus() {
     countPending.value = true;
     countMessage.value = "Checking the collection…";
     const requestGeneration = generation;
+    const requestCountGeneration = countGeneration;
+    const controller = new AbortController();
+    countController = controller;
     let retryDelay: number | undefined;
     try {
       const response = await fetch("/api/statistics", {
         credentials: "omit",
         cache: "no-store",
-        signal: AbortSignal.timeout(10000),
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]),
       });
-      if (requestGeneration !== generation) return;
+      if (
+        requestGeneration !== generation ||
+        requestCountGeneration !== countGeneration
+      )
+        return;
       const retryAfter = Number(response.headers.get("Retry-After"));
       if (
         (response.status === 429 || response.status === 503) &&
@@ -60,14 +82,22 @@ export function useServiceStatus() {
         return;
       }
       const data: unknown = await response.json();
-      if (requestGeneration !== generation) return;
+      if (
+        requestGeneration !== generation ||
+        requestCountGeneration !== countGeneration
+      )
+        return;
       if (!response.ok || !isCount(data))
         throw new Error("Invalid collection count.");
       count.value = data.recordings.toLocaleString();
       countMessage.value =
         "Only searchable recordings are counted. Not every song or passage is covered.";
     } catch (error) {
-      if (requestGeneration !== generation) return;
+      if (
+        requestGeneration !== generation ||
+        requestCountGeneration !== countGeneration
+      )
+        return;
       countMessage.value =
         count.value === "—"
           ? "Checking the collection…"
@@ -78,13 +108,20 @@ export function useServiceStatus() {
       );
     } finally {
       countLoading = false;
-      if (retryDelay === undefined) {
-        countRetries = 0;
-        countPending.value = count.value === "—" && active && !document.hidden;
-      }
-      if (active && !document.hidden) {
-        if (requestGeneration !== generation) void loadCount();
-        else countTimer = setTimeout(loadCount, retryDelay ?? 60000);
+      countController = undefined;
+      if (active && !document.hidden && available.value) {
+        if (
+          requestGeneration !== generation ||
+          requestCountGeneration !== countGeneration
+        ) {
+          void loadCount();
+        } else {
+          if (retryDelay === undefined) {
+            countRetries = 0;
+            countPending.value = count.value === "—";
+          }
+          countTimer = setTimeout(loadCount, retryDelay ?? 60000);
+        }
       }
     }
   }
@@ -123,7 +160,6 @@ export function useServiceStatus() {
     countRetries = 0;
     if (document.hidden) countPending.value = false;
     setAvailable(false);
-    void loadCount();
     void loadAvailability();
   }
 
@@ -146,7 +182,6 @@ export function useServiceStatus() {
     window.addEventListener("pagehide", hide);
     window.addEventListener("pageshow", show);
     document.addEventListener("visibilitychange", refresh);
-    void loadCount();
     void loadAvailability();
   });
   onUnmounted(() => {
