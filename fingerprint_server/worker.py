@@ -17,6 +17,7 @@ from fingerprint_server.artwork import ArtworkResolver
 from fingerprint_server.async_utils import run_sync
 from fingerprint_server.audiodb import AudioDBClient, AudioDBUnavailable
 from fingerprint_server.database import Storage
+from fingerprint_server.database.sqlite import Store
 from fingerprint_server.musicbrainz import (
     EnrichmentError,
     MissingIdentifierVerification,
@@ -69,6 +70,8 @@ class Worker:
         self.reference_housekeeping = ReferenceHousekeeping(store)
         self._reference_cursor = (0, 0)
         self._reference_check_due = time.monotonic() + 30
+        self._document_cursor = 0
+        self._document_check_due = time.monotonic() + 30
 
     async def run(self, pending_ids: list[str] | None = None) -> None:
         """Process queued work and eligible pending rechecks until cancelled."""
@@ -105,12 +108,26 @@ class Worker:
                     self._reference_cursor = cursor or (0, 0)
                     self._reference_check_due = time.monotonic() + (30 if cursor else 86400)
                     continue
+                if isinstance(self.store, Store) and time.monotonic() >= self._document_check_due:
+                    document_cursor = await run_sync(
+                        self.store.compress_next_document, self._document_cursor
+                    )
+                    self._document_cursor = document_cursor or 0
+                    self._document_check_due = time.monotonic() + (
+                        5 if document_cursor is not None else 86400
+                    )
+                    continue
                 if self.settings.musicbrainz_enabled and not self.wakeup.is_set():
                     await self.artwork.process_one(prewarm=True)
                 try:
+                    timeout: float = 1 if self.settings.service_role == "worker" else 30
+                    if isinstance(self.store, Store):
+                        timeout = min(
+                            timeout, max(0.1, self._document_check_due - time.monotonic())
+                        )
                     await asyncio.wait_for(
                         self.wakeup.wait(),
-                        timeout=1 if self.settings.service_role == "worker" else 30,
+                        timeout=timeout,
                     )
                 except TimeoutError:
                     pass

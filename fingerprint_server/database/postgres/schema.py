@@ -14,7 +14,7 @@ from fingerprint_server.database.review_schema import REVIEW_TABLE
 
 LEGACY_FORMAT_VERSION = 1
 FORMAT_VERSION = 3
-SQLITE_SCHEMA_VERSION = 11
+SQLITE_SCHEMA_VERSION = 12
 
 
 class TableSpec(TypedDict):
@@ -191,11 +191,16 @@ def create_tables[Row](db: psycopg.Connection[Row]) -> None:
     db.execute(LANDMARKS)
 
 
-def finish_schema[Row](db: psycopg.Connection[Row], *, imported: bool = False) -> None:
+def finish_schema[Row](
+    db: psycopg.Connection[Row],
+    *,
+    imported: bool = False,
+    sqlite_schema_version: int = SQLITE_SCHEMA_VERSION,
+) -> None:
     """Install constraints and record the independently versioned PostgreSQL format."""
     for statement in INDEXES:
         if imported and statement.startswith("ALTER TABLE landmarks ADD PRIMARY KEY"):
             continue
         db.execute(statement)
     db.execute(VERSION_TABLE)
-    db.execute("INSERT INTO migration_info VALUES (%s,%s)", (FORMAT_VERSION, SQLITE_SCHEMA_VERSION))
+    db.execute("INSERT INTO migration_info VALUES (%s,%s)", (FORMAT_VERSION, sqlite_schema_version))

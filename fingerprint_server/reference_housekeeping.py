@@ -16,6 +16,7 @@ from pydantic import ValidationError
 from fingerprint_server.database.codes import SubmissionState
 from fingerprint_server.database.logic import full_coverage
 from fingerprint_server.database.sqlite import Store
+from fingerprint_server.database.sqlite.documents import restore_document
 from fingerprint_server.database.sqlite.landmarks import delete_reference_landmarks
 from fingerprint_server.database.sqlite.migrations import MUSICBRAINZ_VERIFICATION_VERSION
 from fingerprint_server.schemas import acoustic_reference_id, decode_submission
@@ -243,9 +244,14 @@ class ReferenceHousekeeping:
 
     def _documents_safe(self, db: Any, source: Any, survivor: Any, deadline: float) -> bool:
         retained_metadata = json.loads(source["metadata"])
+        fields = (
+            "id,document,state,document_compressed,document_bytes"
+            if isinstance(self.store, Store)
+            else "id,document,state"
+        )
         for reference, want_full in ((source, False), (survivor, True)):
             rows = db.execute(
-                self.sql("SELECT id,document,state FROM submissions WHERE reference_id=?"),
+                self.sql(f"SELECT {fields} FROM submissions WHERE reference_id=?"),
                 (reference["key"],),
             )
             found = False
@@ -255,7 +261,14 @@ class ReferenceHousekeeping:
                 if time.monotonic() > deadline:
                     raise AuditDeferred("checking submissions exceeded its time budget")
                 try:
-                    document = decode_submission(row["document"])
+                    raw = (
+                        restore_document(
+                            row["document"], row["document_compressed"], row["document_bytes"]
+                        )
+                        if isinstance(self.store, Store)
+                        else row["document"]
+                    )
+                    document = decode_submission(raw)
                     if acoustic_reference_id(document) != reference["key"]:
                         raise AuditDeferred("submission does not match its retained reference")
                     if reference["id"] == source["id"] and any(
@@ -265,7 +278,7 @@ class ReferenceHousekeeping:
                         ).items()
                     ):
                         return False
-                    full = full_coverage(row["document"], reference["metadata"])
+                    full = full_coverage(raw, reference["metadata"])
                 except (TypeError, ValueError, ValidationError):
                     raise AuditDeferred("invalid retained submission") from None
                 found |= full == want_full
@@ -275,8 +288,13 @@ class ReferenceHousekeeping:
             self.sql("SELECT 1 FROM artwork_requests WHERE reference_key=?"), (source["key"],)
         ).fetchone():
             return False
+        unlinked_fields = (
+            "document,document_compressed,document_bytes"
+            if isinstance(self.store, Store)
+            else "document"
+        )
         rows = db.execute(
-            f"SELECT document FROM submissions WHERE reference_id IS NULL "
+            f"SELECT {unlinked_fields} FROM submissions WHERE reference_id IS NULL "
             f"LIMIT {MAX_UNLINKED_SUBMISSIONS + 1}"
         )
         for index, row in enumerate(rows):
@@ -285,7 +303,14 @@ class ReferenceHousekeeping:
             if time.monotonic() > deadline:
                 raise AuditDeferred("checking unlinked submissions exceeded its time budget")
             try:
-                if acoustic_reference_id(decode_submission(row["document"])) == source["key"]:
+                raw = (
+                    restore_document(
+                        row["document"], row["document_compressed"], row["document_bytes"]
+                    )
+                    if isinstance(self.store, Store)
+                    else row["document"]
+                )
+                if acoustic_reference_id(decode_submission(raw)) == source["key"]:
                     return False
             except (TypeError, ValueError, ValidationError):
                 raise AuditDeferred("unlinked submission cannot be checked") from None

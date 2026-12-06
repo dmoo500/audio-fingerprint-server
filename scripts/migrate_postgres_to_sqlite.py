@@ -32,6 +32,7 @@ from fingerprint_server.database.postgres.schema import (
     SQLITE_SCHEMA_VERSION,
     TABLES,
 )
+from fingerprint_server.database.sqlite.documents import DOCUMENT_GUARDS
 from fingerprint_server.database.sqlite.landmarks import insert_landmarks
 from fingerprint_server.database.sqlite.metadata import install_projection
 from fingerprint_server.database.sqlite.migrations import SCHEMA
@@ -89,7 +90,7 @@ def validate_postgres(db: psycopg.Connection, schema: str) -> tuple[str, ...]:
             FORMAT_VERSION,
             POSTINGS_VERSION,
         )
-        for provenance in (8, 9, 10, SQLITE_SCHEMA_VERSION)
+        for provenance in (8, 9, 10, 11, SQLITE_SCHEMA_VERSION)
     }:
         raise ValueError(f"Unsupported PostgreSQL format/provenance: {versions}")
     expected = {name: set(spec["columns"]) for name, spec in TABLES.items()}
@@ -252,6 +253,8 @@ def export_sqlite(db: psycopg.Connection, schema: str, destination: Path) -> dic
                     counts[name] = copy_metadata(db, target, name)
                     LOGGER.info("Verified %s: %s rows", name, counts[name])
                 install_projection(target)
+                for statement in DOCUMENT_GUARDS:
+                    target.execute(statement)
                 for name in extensions:
                     target.execute(EXTENSION_TABLES[name]["definition"])
                     counts[name] = copy_metadata(db, target, name)

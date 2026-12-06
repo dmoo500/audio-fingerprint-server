@@ -24,9 +24,12 @@ def legacy_v9(path: Path) -> None:
     with sqlite3.connect(path) as db:
         db.execute("PRAGMA foreign_keys=ON")
         db.executescript(
-            SCHEMA.replace(LANDMARK_SCHEMA, LEGACY_LANDMARK_SCHEMA).replace(
-                "state INTEGER NOT NULL, state_raw TEXT", "state TEXT NOT NULL"
+            SCHEMA.replace(LANDMARK_SCHEMA, LEGACY_LANDMARK_SCHEMA)
+            .replace(
+                ",\n    document_compressed BLOB, document_bytes INTEGER, document_chars INTEGER",
+                "",
             )
+            .replace("state INTEGER NOT NULL, state_raw TEXT", "state TEXT NOT NULL")
         )
         db.execute(
             TABLE.replace("state INTEGER NOT NULL,\n    state_raw TEXT,", "state TEXT NOT NULL,")

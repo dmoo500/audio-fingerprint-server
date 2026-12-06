@@ -14,6 +14,7 @@ from uuid import UUID
 from audio_fingerprint.codec import encode_document
 
 from fingerprint_server.database.codes import SubmissionState
+from fingerprint_server.database.sqlite.documents import DOCUMENT_GUARDS, validate_document_columns
 from fingerprint_server.database.sqlite.landmarks import (
     LANDMARK_SCHEMA,
     validate_landmark_dictionary,
@@ -27,7 +28,7 @@ from fingerprint_server.schemas import decode_submission, metadata_complete
 from fingerprint_server.settings import MUSICBRAINZ_CACHE_TTL_DAYS
 
 LOGGER = logging.getLogger(__name__)
-DB_SCHEMA_VERSION = 11
+DB_SCHEMA_VERSION = 12
 MUSICBRAINZ_VERIFICATION_VERSION = 1
 
 SCHEMA = f"""
@@ -38,7 +39,8 @@ CREATE TABLE submissions (
     pending_rechecks INTEGER NOT NULL DEFAULT 0, pending_due_at REAL NOT NULL DEFAULT 0,
     pending_check INTEGER NOT NULL DEFAULT 0,
     enqueued_at REAL NOT NULL DEFAULT 0,
-    background_kind INTEGER NOT NULL DEFAULT 0
+    background_kind INTEGER NOT NULL DEFAULT 0,
+    document_compressed BLOB, document_bytes INTEGER, document_chars INTEGER
 );
 CREATE INDEX submissions_pending ON submissions(state, retry_at, created_at);
 CREATE INDEX submissions_pending_due ON submissions(state, pending_due_at, created_at);
@@ -162,6 +164,14 @@ def initialize_database(db: sqlite3.Connection, path: Path, *, create_backup: bo
             if version < 11:
                 _migrate_landmark_dictionary(db)
                 db.execute("PRAGMA user_version=11")
+            if version < 12:
+                db.execute("ALTER TABLE submissions ADD COLUMN document_compressed BLOB")
+                db.execute("ALTER TABLE submissions ADD COLUMN document_bytes INTEGER")
+                db.execute("ALTER TABLE submissions ADD COLUMN document_chars INTEGER")
+                db.execute("PRAGMA user_version=12")
+        if empty or version < 12:
+            for statement in DOCUMENT_GUARDS:
+                db.execute(statement)
         if empty or version < DB_SCHEMA_VERSION:
             cache_size = db.execute("PRAGMA cache_size").fetchone()[0]
             page_size = db.execute("PRAGMA page_size").fetchone()[0]
@@ -245,6 +255,8 @@ def _validate_schema(db: sqlite3.Connection, version: int) -> bool:
             types = {row[1]: row[2].upper() for row in db.execute(f"PRAGMA table_info({table})")}
             if types.get("state") != "INTEGER":
                 raise RuntimeError(f"Unrecognized compact state column in {table}")
+    if version >= 12:
+        validate_document_columns(db)
     if version >= 9:
         triggers = {
             row[0]
@@ -262,6 +274,15 @@ def _validate_schema(db: sqlite3.Connection, version: int) -> bool:
             <= triggers
         ):
             raise RuntimeError("Incomplete submission metadata projection triggers")
+        if (
+            version >= 12
+            and not {
+                "submission_document_insert_guard",
+                "submission_document_update_guard",
+            }
+            <= triggers
+        ):
+            raise RuntimeError("Incomplete compressed submission guards")
     for table, legacy in LEGACY_COLUMNS.items():
         if table == "landmarks" and version >= 11:
             continue
@@ -282,6 +303,8 @@ def _validate_schema(db: sqlite3.Connection, version: int) -> bool:
             expected.update({"enqueued_at", "background_kind"})
         if table == "submissions" and (version >= 10 or "state_raw" in columns):
             expected.add("state_raw")
+        if table == "submissions" and version >= 12:
+            expected.update({"document_compressed", "document_bytes", "document_chars"})
         if columns != expected:
             raise RuntimeError(
                 f"Unrecognized fingerprint database columns in {table}; refusing to migrate"

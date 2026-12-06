@@ -9,6 +9,7 @@ import logging
 import sqlite3
 import struct
 import tempfile
+from collections.abc import Iterable
 from contextlib import closing
 from pathlib import Path
 from urllib.parse import quote
@@ -25,6 +26,7 @@ from fingerprint_server.database.postgres.schema import (
     create_tables,
     finish_schema,
 )
+from fingerprint_server.database.sqlite.documents import restore_document
 from fingerprint_server.database.sqlite.migrations import _validate_schema
 
 LOGGER = logging.getLogger(__name__)
@@ -48,8 +50,8 @@ def create_snapshot(source: Path, destination: Path) -> None:
 def validate_source(source: sqlite3.Connection) -> None:
     """Reject unsupported or structurally corrupt source snapshots."""
     version = source.execute("PRAGMA user_version").fetchone()[0]
-    if version != SQLITE_SCHEMA_VERSION:
-        raise ValueError(f"Expected SQLite schema {SQLITE_SCHEMA_VERSION}, found {version}")
+    if version not in (11, SQLITE_SCHEMA_VERSION):
+        raise ValueError(f"Expected SQLite schema {SQLITE_SCHEMA_VERSION} or 11, found {version}")
     if _validate_schema(source, version):
         raise ValueError("Empty SQLite source")
     registry = source.execute(
@@ -70,7 +72,7 @@ def validate_source(source: sqlite3.Connection) -> None:
         raise ValueError(f"SQLite foreign key check failed: {tuple(orphan)}")
 
 
-def source_rows(source: sqlite3.Connection, name: str) -> sqlite3.Cursor:
+def source_rows(source: sqlite3.Connection, name: str) -> Iterable[tuple]:
     """Read rows in stable source order, preserving the SQLite FIFO tie-breaker."""
     spec = (TABLES | EXTENSION_TABLES)[name]
     columns = [column for column in spec["columns"] if column != "queue_order"]
@@ -99,7 +101,13 @@ def source_rows(source: sqlite3.Connection, name: str) -> sqlite3.Cursor:
         installed = {row[1] for row in source.execute("PRAGMA table_info(admin_hourly_metrics)")}
         if "cached_artwork" not in installed:
             fields = fields.replace('"cached_artwork"', 'NULL AS "cached_artwork"')
-    return source.execute(f'SELECT {fields} FROM "{name}" ORDER BY {spec["source_order"]}')
+    compressed = name == "submissions" and source.execute("PRAGMA user_version").fetchone()[0] >= 12
+    if compressed:
+        fields += ",document_compressed,document_bytes"
+    rows = source.execute(f'SELECT {fields} FROM "{name}" ORDER BY {spec["source_order"]}')
+    if not compressed:
+        return rows
+    return ((row[0], restore_document(row[1], row[-2], row[-1]), *row[2:-2]) for row in rows)
 
 
 def copy_small_table(source: sqlite3.Connection, target: psycopg.Connection, name: str) -> int:
@@ -169,7 +177,8 @@ def copy_landmarks(source: sqlite3.Connection, target: psycopg.Connection) -> in
         if digest.digest() != verification.digest():
             raise ValueError("Landmark content checksum mismatch")
         cur.execute("SELECT count(*) FROM landmarks")
-        if cur.fetchone()[0] != count:
+        row = cur.fetchone()
+        if row is None or row[0] != count:
             raise ValueError("Landmark row count mismatch")
     return count
 
@@ -213,7 +222,11 @@ def migrate(source: sqlite3.Connection, target: psycopg.Connection, schema: str)
                 counts[name] = copy_small_table(source, target, name)
         counts["landmarks"] = copy_landmarks(source, target)
         LOGGER.info("Verified landmarks: %s rows", counts["landmarks"])
-        finish_schema(target, imported=True)
+        finish_schema(
+            target,
+            imported=True,
+            sqlite_schema_version=source.execute("PRAGMA user_version").fetchone()[0],
+        )
         reset_identity(target, "reference_tracks", "id")
         reset_identity(target, "submissions", "queue_order")
     return counts

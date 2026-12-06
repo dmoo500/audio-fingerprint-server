@@ -49,7 +49,7 @@ On the MusicBrainz review page, each candidate shows its MusicBrainz recording I
 
 ### Search and sort
 
-SQLite keeps a derived submission metadata projection for faster search and sorting. The fingerprint service creates it during the database upgrade, after making the usual pre-upgrade backup. Allow disk space and time for the backup and migration; older server versions cannot open schema 11. The admin service does not upgrade the database itself.
+SQLite keeps a derived submission metadata projection for faster search and sorting. The fingerprint service creates it during the database upgrade, after making the usual pre-upgrade backup. Allow disk space and time for the backup and migration; older server versions cannot open schema 12. The admin service does not upgrade the database itself.
 
 ![Submissions table filtered by Midnight, showing one matching example recording](images/admin-search.png)
 

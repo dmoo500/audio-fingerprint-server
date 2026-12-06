@@ -197,6 +197,24 @@ def test_changed_candidate_is_rechecked_before_deletion(
     assert store.get_submission("partial") is not None
 
 
+@pytest.mark.parametrize("unlinked", [False, True])
+def test_compressed_submission_dependencies_are_checked(tmp_path: Path, unlinked: bool) -> None:
+    store = Store(tmp_path / "references.db", True)
+    store.initialize()
+    publish_pair(store)
+    with store.connect() as db:
+        raw = db.execute("SELECT document FROM submissions WHERE id='partial'").fetchone()[0]
+        if not unlinked:
+            db.execute("UPDATE submissions SET document=? WHERE id='partial'", (raw + " " * 5000,))
+    if unlinked:
+        store.submit("unlinked", raw + " " * 5000, 10)
+        assert store.compress_next_document(2) == 3
+    else:
+        assert store.compress_next_document(0) == 1
+    assert ReferenceHousekeeping(store).check_next((0, 0)) == (1, 2)
+    assert (store.get_submission("partial") is not None) == unlinked
+
+
 async def test_worker_checks_references_only_when_idle(tmp_path: Path) -> None:
     config = online_settings(tmp_path)
     store = Store(config.database, True)

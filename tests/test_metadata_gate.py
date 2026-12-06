@@ -51,6 +51,12 @@ CREATE INDEX landmarks_reference ON landmarks(reference_id);
 
 def use_legacy_landmark_layout(db: sqlite3.Connection) -> None:
     """Recreate the pre-schema-11 landmark layout in a test fixture."""
+    for name in ("submission_document_insert_guard", "submission_document_update_guard"):
+        db.execute(f"DROP TRIGGER IF EXISTS {name}")
+    columns = {row[1] for row in db.execute("PRAGMA table_info(submissions)")}
+    for column in ("document_compressed", "document_bytes", "document_chars"):
+        if column in columns:
+            db.execute(f"ALTER TABLE submissions DROP COLUMN {column}")
     db.execute("CREATE TEMP TABLE saved_landmarks AS SELECT * FROM landmarks")
     db.execute("DROP VIEW landmarks")
     db.execute("DROP TABLE landmark_postings")

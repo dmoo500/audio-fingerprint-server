@@ -11,6 +11,7 @@ import pytest
 from test_postgres_migration import migration as migration
 from test_postgres_migration import postgres as postgres
 from test_postgres_migration import source as source
+from test_sqlite_document_compression import submission
 
 from fingerprint_server.artwork import ArtworkStore
 from fingerprint_server.database.application_keys import ApplicationKeys, initialize
@@ -42,6 +43,72 @@ def test_rejects_unknown_application_registry_version(source: Path, migration: d
 def imported(source: Path, postgres, migration: dict) -> None:
     with sqlite3.connect(source) as db:
         migration["migrate"](db, postgres, "reverse_test")
+
+
+def test_compressed_submission_roundtrip(
+    source: Path, postgres, migration: dict, reverse: dict, tmp_path: Path
+) -> None:
+    store = Store(source)
+    raw = submission()
+    store.submit("compressed", raw, 10)
+    assert store.compress_next_document(2) == 3
+    with store.connect() as db:
+        assert db.execute(
+            "SELECT document_compressed IS NOT NULL FROM submissions WHERE id='compressed'"
+        ).fetchone()[0]
+    imported(source, postgres, migration)
+    with postgres.transaction():
+        postgres.execute("SET LOCAL search_path TO reverse_test,pg_catalog")
+        assert (
+            postgres.execute("SELECT document FROM submissions WHERE id='compressed'").fetchone()[0]
+            == raw
+        )
+    output = tmp_path / "restored.db"
+    reverse["export_sqlite"](postgres, "reverse_test", output)
+    with sqlite3.connect(output) as db:
+        row = db.execute(
+            "SELECT document,document_compressed FROM submissions WHERE id='compressed'"
+        ).fetchone()
+        assert row == (raw, None)
+
+
+def test_schema_eleven_import_preserves_provenance(
+    source: Path, postgres, migration: dict, reverse: dict, tmp_path: Path
+) -> None:
+    with sqlite3.connect(source) as db:
+        db.execute("DROP TRIGGER submission_document_insert_guard")
+        db.execute("DROP TRIGGER submission_document_update_guard")
+        for column in ("document_compressed", "document_bytes", "document_chars"):
+            db.execute(f"ALTER TABLE submissions DROP COLUMN {column}")
+        db.execute("PRAGMA user_version=11")
+    imported(source, postgres, migration)
+    with postgres.transaction():
+        postgres.execute("SET LOCAL search_path TO reverse_test,pg_catalog")
+        assert (
+            postgres.execute("SELECT sqlite_schema_version FROM migration_info").fetchone()[0] == 11
+        )
+    output = tmp_path / "restored.db"
+    reverse["export_sqlite"](postgres, "reverse_test", output)
+    with sqlite3.connect(output) as db:
+        assert db.execute("PRAGMA user_version").fetchone()[0] == DB_SCHEMA_VERSION
+        assert db.execute("SELECT count(*) FROM submissions").fetchone()[0] == 2
+
+
+def test_corrupt_compressed_document_aborts_import(source: Path, postgres, migration: dict) -> None:
+    store = Store(source)
+    store.submit("compressed", submission(), 10)
+    assert store.compress_next_document(2) == 3
+    with store.connect() as db:
+        db.execute("UPDATE submissions SET document_compressed=? WHERE id='compressed'", (b"bad",))
+    with pytest.raises(ValueError, match="invalid compressed content"):
+        imported(source, postgres, migration)
+    assert (
+        postgres.execute(
+            "SELECT count(*) FROM pg_namespace WHERE nspname='reverse_test'"
+        ).fetchone()[0]
+        == 0
+    )
+    postgres.rollback()
 
 
 @pytest.mark.parametrize("damage", ["missing", "unknown"])

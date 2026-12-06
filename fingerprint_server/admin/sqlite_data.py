@@ -355,7 +355,8 @@ class SQLiteAdminData(AdminFilters):
         with self.store.connect() as db:
             db.execute("BEGIN IMMEDIATE")
             rows = db.execute(
-                f"SELECT id,state,length(CAST(document AS BLOB)) AS bytes FROM submissions "
+                f"SELECT id,state,coalesce(document_bytes,length(CAST(document AS BLOB))) AS bytes "
+                "FROM submissions "
                 f"WHERE id IN ({placeholders})",
                 ids,
             ).fetchall()
@@ -373,7 +374,8 @@ class SQLiteAdminData(AdminFilters):
                 added = [row for row in rows if row["state"] != SubmissionState.PENDING_METADATA]
                 totals = db.execute(
                     "SELECT count(*) AS count,"
-                    "coalesce(sum(length(CAST(document AS BLOB))),0) AS bytes "
+                    "coalesce(sum(coalesce(document_bytes,length(CAST(document AS BLOB)))),0) "
+                    "AS bytes "
                     f"FROM submissions WHERE state IN ({SubmissionState.QUEUED.value},"
                     f"{SubmissionState.PROCESSING.value},{SubmissionState.PENDING_METADATA.value})"
                 ).fetchone()

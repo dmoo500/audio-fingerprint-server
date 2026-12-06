@@ -12,11 +12,12 @@ from fingerprint_server.database.codes import (
     decode_submission_state,
     encode_submission_state,
 )
+from fingerprint_server.database.sqlite.documents import SQLiteDocumentMixin, restore_document
 from fingerprint_server.database.sqlite.housekeeping import SQLiteHousekeepingMixin
 from fingerprint_server.database.sqlite.landmarks import insert_landmarks
 
 
-class StoreQueueMixin(SQLiteHousekeepingMixin, Protocol):
+class StoreQueueMixin(SQLiteHousekeepingMixin, SQLiteDocumentMixin, Protocol):
     """Submission queue and publication operations."""
 
     musicbrainz_enabled: bool
@@ -42,11 +43,18 @@ class StoreQueueMixin(SQLiteHousekeepingMixin, Protocol):
             row = db.execute("SELECT * FROM submissions WHERE id=?", (submission_id,)).fetchone()
             if row is not None:
                 result = dict(row)
+                result["document"] = restore_document(
+                    result["document"],
+                    result.pop("document_compressed"),
+                    result.pop("document_bytes"),
+                )
+                result.pop("document_chars")
                 result["state"] = decode_submission_state(result["state"], result.pop("state_raw"))
                 result["error"] = SUBMISSION_ERRORS.decode(result["error"])
                 return result
             count, queued_bytes = db.execute(
-                "SELECT count(*),coalesce(sum(length(document)),0) FROM submissions "
+                "SELECT count(*),coalesce(sum(coalesce(document_chars,length(document))),0) "
+                "FROM submissions "
                 f"WHERE state IN ({SubmissionState.QUEUED.value},"
                 f"{SubmissionState.PROCESSING.value},{SubmissionState.PENDING_METADATA.value})"
             ).fetchone()
@@ -122,6 +130,10 @@ class StoreQueueMixin(SQLiteHousekeepingMixin, Protocol):
                 (row["pending_recheck"], row["id"]),
             )
             result = dict(row)
+            result["document"] = restore_document(
+                result["document"], result.pop("document_compressed"), result.pop("document_bytes")
+            )
+            result.pop("document_chars")
             result["state"] = decode_submission_state(result["state"], result.pop("state_raw"))
             result["error"] = SUBMISSION_ERRORS.decode(result["error"])
             result["attempts"] += 1

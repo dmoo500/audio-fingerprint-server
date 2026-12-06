@@ -5,6 +5,7 @@ from contextlib import AbstractContextManager
 from typing import Protocol
 
 from fingerprint_server.database.codes import SubmissionState
+from fingerprint_server.database.sqlite.documents import restore_document
 from fingerprint_server.database.sqlite.landmarks import delete_reference_landmarks
 
 
@@ -38,12 +39,19 @@ class SQLiteHousekeepingMixin(Protocol):
             unlinked_dependency = False
             if reference is not None:
                 for row in db.execute(
-                    "SELECT id,document FROM submissions WHERE reference_id IS NULL AND id!=?",
+                    "SELECT id,document,document_compressed,document_bytes FROM submissions "
+                    "WHERE reference_id IS NULL AND id!=?",
                     (submission_id,),
                 ):
                     try:
                         other_key = _sqlite.acoustic_reference_id(
-                            _sqlite.decode_submission(row["document"])
+                            _sqlite.decode_submission(
+                                restore_document(
+                                    row["document"],
+                                    row["document_compressed"],
+                                    row["document_bytes"],
+                                )
+                            )
                         )
                     except (ValueError, TypeError, _sqlite.ValidationError) as err:
                         _sqlite.LOGGER.warning(
