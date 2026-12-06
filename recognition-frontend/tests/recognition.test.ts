@@ -487,9 +487,9 @@ describe("recognition page", () => {
     expect(wrapper.get("#count-status").text()).toBe(
       "The collection count is temporarily unavailable.",
     );
-    expect(fetchMock.mock.calls.some(([url]) => url === "/api/statistics")).toBe(
-      false,
-    );
+    expect(
+      fetchMock.mock.calls.some(([url]) => url === "/api/statistics"),
+    ).toBe(false);
     available = true;
     await vi.advanceTimersByTimeAsync(10000);
     expect(wrapper.get("#listen").attributes("disabled")).toBeUndefined();

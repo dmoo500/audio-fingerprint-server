@@ -57,7 +57,10 @@ export function useServiceStatus() {
       const response = await fetch("/api/statistics", {
         credentials: "omit",
         cache: "no-store",
-        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]),
+        signal: AbortSignal.any([
+          controller.signal,
+          AbortSignal.timeout(10000),
+        ]),
       });
       if (
         requestGeneration !== generation ||
