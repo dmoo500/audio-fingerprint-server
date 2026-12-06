@@ -26,6 +26,13 @@ def render(chart: dict) -> str:
         f"{point['references']:,} stored references, {point['landmarks']:,} landmarks."
         for point in snapshots
     )
+    changes = chart.get("schema_changes", [])
+    if changes:
+        description += (
+            " Dashed vertical lines mark schema changes between snapshots, not exact times: "
+            + "; ".join(f"{change['label']} after snapshot {change['after']}" for change in changes)
+            + "."
+        )
     lines = [
         f'<svg xmlns="http://www.w3.org/2000/svg" width="1300" height="{height}" '
         f'viewBox="0 0 1300 {height}" role="img" aria-labelledby="title description">',
@@ -43,6 +50,27 @@ def render(chart: dict) -> str:
     for fraction in (0, 0.5, 1):
         y = bottom - fraction * (bottom - top)
         lines.append(f'<path d="M300 {y}H850" stroke="#dddddd"/>')
+    if initial_schema := chart.get("initial_schema"):
+        lines.append(
+            f'<text x="{xs[0]:.2f}" y="{top - 8}" fill="#555555" font-size="12" '
+            f'text-anchor="middle">{escape(initial_schema)}</text>'
+        )
+    for change in changes:
+        index = next(
+            i for i, point in enumerate(snapshots[:-1]) if point["label"] == change["after"]
+        )
+        x = (xs[index] + xs[index + 1]) / 2
+        lines.append(
+            f'<path class="schema-change" d="M{x:.2f} {top}V{bottom}" '
+            f'stroke="#777777" stroke-width="1" stroke-dasharray="4 5">'
+            f"<title>{escape(change['label'])}: between snapshots "
+            f"{escape(snapshots[index]['label'])} and {escape(snapshots[index + 1]['label'])}"
+            "</title></path>"
+        )
+        lines.append(
+            f'<text x="{x:.2f}" y="{top - 8}" fill="#555555" font-size="12" '
+            f'text-anchor="middle">{escape(change["label"])}</text>'
+        )
     for index, ((key, unit, label), color) in enumerate(zip(series, colors, strict=True)):
         maximum = max(point[key] for point in snapshots)
         quantum = 10 ** math.floor(math.log10(maximum))
