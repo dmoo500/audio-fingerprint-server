@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import math
+import time
 from typing import Any
 from uuid import UUID
 
@@ -26,6 +27,7 @@ from fingerprint_server.musicbrainz import (
     VerificationPending,
 )
 from fingerprint_server.recording_review import RecordingReviews
+from fingerprint_server.reference_housekeeping import ReferenceHousekeeping
 from fingerprint_server.schemas import (
     Metadata,
     Submission,
@@ -64,6 +66,9 @@ class Worker:
         self.reviews = RecordingReviews(store)
         self.wakeup = asyncio.Event()
         self.manual_pending_pass = False
+        self.reference_housekeeping = ReferenceHousekeeping(store)
+        self._reference_cursor = (0, 0)
+        self._reference_check_due = time.monotonic() + 30
 
     async def run(self, pending_ids: list[str] | None = None) -> None:
         """Process queued work and eligible pending rechecks until cancelled."""
@@ -88,6 +93,17 @@ class Worker:
                     LOGGER.info("Manual pending metadata pass completed; no deletions requested")
                     pending_ids = None
                     self.manual_pending_pass = False
+                    continue
+                if (
+                    self.settings.musicbrainz_enabled
+                    and self.settings.housekeeping_enabled
+                    and time.monotonic() >= self._reference_check_due
+                ):
+                    cursor = await run_sync(
+                        self.reference_housekeeping.check_next, self._reference_cursor
+                    )
+                    self._reference_cursor = cursor or (0, 0)
+                    self._reference_check_due = time.monotonic() + (30 if cursor else 86400)
                     continue
                 if self.settings.musicbrainz_enabled and not self.wakeup.is_set():
                     await self.artwork.process_one(prewarm=True)

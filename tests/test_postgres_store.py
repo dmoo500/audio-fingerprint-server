@@ -24,6 +24,7 @@ from test_metadata_gate import document
 from test_postgres_migration import migration as migration
 from test_postgres_migration import postgres as postgres
 from test_postgres_migration import source as source
+from test_reference_housekeeping import publish_pair
 from test_server import READ, UPLOAD, audio, canonical, recognize, settings, submit
 from test_server import document as acoustic_document
 
@@ -32,6 +33,7 @@ from fingerprint_server.app import create_app
 from fingerprint_server.database import create_store
 from fingerprint_server.database.codes import SubmissionState
 from fingerprint_server.database.sqlite import QueryTooBroadError, QueueFullError, Store
+from fingerprint_server.reference_housekeeping import ReferenceHousekeeping
 from fingerprint_server.runtime import runtime
 from fingerprint_server.schemas import acoustic_reference_id, decode_submission
 
@@ -115,6 +117,18 @@ def store(configuration, request, monkeypatch):
 
 def test_postgres_hourly_sampling(store) -> None:
     assert_hourly_sampling(store)
+
+
+def test_postgres_shifted_subset_cleanup(store) -> None:
+    partial, full = publish_pair(store)
+    query = [(f"{n:020x}", n) for n in range(1, 5)]
+    before = store.match(query)
+    assert before[0]["reference_id"] == full
+    assert ReferenceHousekeeping(store).check_next((0, 0)) == (1, 2)
+    assert store.match(query) == before
+    assert store.get_submission("partial") is None
+    assert store.get_submission("full")["reference_id"] == full
+    assert partial != full
 
 
 async def test_committed_notifications_include_recognition_and_exclude_rollbacks(

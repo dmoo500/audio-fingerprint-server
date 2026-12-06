@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Callable
 from typing import Any
 
 import psycopg
@@ -115,7 +116,12 @@ def insert[Row](
     """)
 
 
-def delete(db: psycopg.Connection[dict[str, Any]], reference_id: int) -> int:
+def delete(
+    db: psycopg.Connection[dict[str, Any]],
+    reference_id: int,
+    *,
+    check_budget: Callable[[], None] | None = None,
+) -> int:
     """Remove one reference's postings, preserving every other reference."""
     rows = db.execute(
         "SELECT hash,reference_block,offset_block,reference_ids,offsets "
@@ -124,6 +130,8 @@ def delete(db: psycopg.Connection[dict[str, Any]], reference_id: int) -> int:
     ).fetchall()
     removed = 0
     for row in rows:
+        if check_budget is not None:
+            check_budget()
         remaining = [
             (ref, offset)
             for ref, offset in zip(row["reference_ids"], row["offsets"], strict=True)
