@@ -137,6 +137,31 @@ class Metadata(StrictModel):
         return value
 
 
+class SubmissionMetadata(Metadata):
+    """Metadata and optional evidence associated with an upload."""
+
+    album_barcode: str | None = None
+
+    @field_validator("album_barcode")
+    @classmethod
+    def valid_barcode(cls, value: str | None) -> str | None:
+        """Require a valid GTIN when an album barcode is supplied."""
+        if value is not None:
+            if (
+                len(value) not in (8, 12, 13, 14, 15)
+                or not value.isascii()
+                or not value.isdigit()
+                or not value.strip("0")
+            ):
+                raise ValueError("Invalid album barcode")
+            check = sum(
+                int(char) * (3 if index % 2 == 0 else 1) for index, char in enumerate(value[-2::-1])
+            )
+            if (10 - check % 10) % 10 != int(value[-1]):
+                raise ValueError("Invalid album barcode check digit")
+        return value
+
+
 class AvailabilityItem(Metadata):
     """Identity evidence for one recording."""
 
@@ -177,7 +202,7 @@ class Submission(StrictModel):
     offset_unit: Literal["fft_hops"]
     windows: list[Window] = Field(min_length=1, max_length=WINDOW_COUNT)
     fingerprints: list[tuple[Digest, Offset]] = Field(min_length=1, max_length=MAX_TRACK_HASHES)
-    metadata: Metadata
+    metadata: SubmissionMetadata
 
     @model_validator(mode="after")
     def validate_coverage(self) -> "Submission":

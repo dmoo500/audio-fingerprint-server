@@ -392,6 +392,30 @@ class MusicBrainzService(MusicBrainzClient):
         query = " AND ".join(
             [title_clause] + [f"artist:{_search_phrase(artist)}" for artist in artists]
         )
+        barcode = metadata.get("album_barcode")
+        album = metadata.get("album")
+        if (
+            isinstance(barcode, str)
+            and isinstance(album, str)
+            and album.strip()
+            and not metadata.get("release_mbid")
+            and not metadata.get("release_group_mbid")
+        ):
+            payload = barcode.lstrip("0")
+            variants = {payload.zfill(size) for size in (8, 12, 13, 14, 15) if len(payload) <= size}
+            response = await self.lookup(
+                "release_search",
+                "(" + " OR ".join(f"barcode:{item}" for item in sorted(variants)) + ")",
+            )
+            if response["status"] == "resolved" and response["complete"]:
+                releases = {
+                    item["id"]
+                    for item in response["releases"]
+                    if item["barcode"].lstrip("0") == payload
+                    and _matches_text(album, item["title"])
+                }
+                if len(releases) == 1:
+                    metadata = {**metadata, "release_mbid": next(iter(releases))}
         scope = [
             f"{field}:{UUID(value)}"
             for key, field in (("release_mbid", "reid"), ("release_group_mbid", "rgid"))

@@ -224,6 +224,7 @@ class Worker:
                             metadata[key] = value
                 metadata.pop("release_mbid", None)
                 metadata.pop("release_group_mbid", None)
+                metadata.pop("album_barcode", None)
                 if not metadata_complete(metadata):
                     reason = "Incomplete metadata"
                     if self.settings.musicbrainz_enabled:

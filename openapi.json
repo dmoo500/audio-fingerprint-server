@@ -244,6 +244,19 @@
       },
       "Capabilities": {
         "properties": {
+          "album_barcode_hints_version": {
+            "anyOf": [
+              {
+                "const": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Album Barcode Hints Version"
+          },
           "api_version": {
             "const": 1,
             "title": "Api Version",
@@ -339,7 +352,7 @@
             "type": "string"
           },
           "metadata": {
-            "$ref": "#/components/schemas/Metadata"
+            "$ref": "#/components/schemas/SubmissionMetadata"
           },
           "offset_unit": {
             "const": "fft_hops",
@@ -524,112 +537,6 @@
           "metadata"
         ],
         "title": "Match",
-        "type": "object"
-      },
-      "Metadata": {
-        "additionalProperties": false,
-        "description": "Allowlisted supplied music metadata.",
-        "properties": {
-          "album": {
-            "anyOf": [
-              {
-                "maxLength": 500,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Album"
-          },
-          "artists": {
-            "items": {
-              "maxLength": 500,
-              "type": "string"
-            },
-            "maxItems": 30,
-            "title": "Artists",
-            "type": "array"
-          },
-          "duration": {
-            "anyOf": [
-              {
-                "exclusiveMinimum": 0,
-                "maximum": 1800,
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Duration"
-          },
-          "isrc": {
-            "anyOf": [
-              {
-                "pattern": "^[A-Za-z]{2}[A-Za-z0-9]{3}[0-9]{7}$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Isrc"
-          },
-          "recording_mbid": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Recording Mbid"
-          },
-          "release_group_mbid": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Release Group Mbid"
-          },
-          "release_mbid": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Release Mbid"
-          },
-          "title": {
-            "anyOf": [
-              {
-                "maxLength": 500,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Title"
-          }
-        },
-        "title": "Metadata",
         "type": "object"
       },
       "Recognition": {
@@ -841,7 +748,7 @@
             "type": "string"
           },
           "metadata": {
-            "$ref": "#/components/schemas/Metadata"
+            "$ref": "#/components/schemas/SubmissionMetadata"
           },
           "offset_unit": {
             "const": "fft_hops",
@@ -905,6 +812,124 @@
           "pending_metadata"
         ],
         "title": "SubmissionCounts",
+        "type": "object"
+      },
+      "SubmissionMetadata": {
+        "additionalProperties": false,
+        "description": "Metadata and optional evidence associated with an upload.",
+        "properties": {
+          "album": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Album"
+          },
+          "album_barcode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Album Barcode"
+          },
+          "artists": {
+            "items": {
+              "maxLength": 500,
+              "type": "string"
+            },
+            "maxItems": 30,
+            "title": "Artists",
+            "type": "array"
+          },
+          "duration": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0,
+                "maximum": 1800,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Duration"
+          },
+          "isrc": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z]{2}[A-Za-z0-9]{3}[0-9]{7}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Isrc"
+          },
+          "recording_mbid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Recording Mbid"
+          },
+          "release_group_mbid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Release Group Mbid"
+          },
+          "release_mbid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Release Mbid"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Title"
+          }
+        },
+        "title": "SubmissionMetadata",
         "type": "object"
       },
       "SubmissionReceipt": {

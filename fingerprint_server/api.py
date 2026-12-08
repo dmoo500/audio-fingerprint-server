@@ -261,6 +261,7 @@ def create_router() -> web.RouteTableDef:
                 "max_document_bytes": MAX_DOCUMENT_BYTES,
                 "availability_version": 1,
                 "release_hints_version": 1,
+                "album_barcode_hints_version": 1,
                 "recognition_landmarks_version": 1,
             }
         )

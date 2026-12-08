@@ -10,6 +10,8 @@ When upload capabilities advertise `release_hints_version: 1`, a submission's `m
 
 A supplied Recording MBID still takes the direct verification path. When the worker falls back to searching by track metadata, it tries the release scope first and checks the association on the recording before using it. Missing, incomplete or conflicting evidence falls back to ordinary matching and review. Release hints do not replace the submitted album or become recording identity. Update all replicas behind a shared gateway before using the capability.
 
+When capabilities advertise `album_barcode_hints_version: 1`, uploads may additionally include a valid GTIN as `metadata.album_barcode`. The server uses a complete barcode release search only when one matching album release is found, and confirms the recording separately. The barcode is a hint, not a recording identifier; it is not included in published reference metadata. Omit it for receivers that do not advertise this capability.
+
 ### Availability
 
 `POST /api/v1/dejavu/availability` requires upload credentials (and the application key in gateway mode). Send JSON `{"version":1,"items":[{"index":0,"format_id":"ma-dejavu-landmarks-v2","recording_mbid":"e9c2a2a3-4f4b-4b6a-9c31-3a8b2f3c7f10"}]}` with at most 100 items and 128,000 bytes. Items may also contain `isrc`, `title`, `artists`, `duration`, and `album`; an ISRC-only lookup needs title, artists and duration to select a matching stored recording.

@@ -45,6 +45,7 @@ class Capabilities(BaseModel):
     max_document_bytes: int
     availability_version: Literal[1] | None = None
     release_hints_version: Literal[1] | None = None
+    album_barcode_hints_version: Literal[1] | None = None
     recognition_landmarks_version: Literal[1] | None = None
 
 

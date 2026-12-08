@@ -7,6 +7,7 @@ import hashlib
 import json
 import time
 from typing import Any
+from uuid import UUID
 
 import httpx
 
@@ -59,6 +60,8 @@ class MusicBrainzClient:
                 if kind == "artwork"
                 else "GET /recording (metadata search)"
                 if kind == "search"
+                else "GET /release (barcode search)"
+                if kind == "release_search"
                 else f"GET /{kind}/{identifier}"
             )
             result = await self._lookup(kind, identifier)
@@ -81,7 +84,7 @@ class MusicBrainzClient:
         ).hexdigest()
         cache_identifier = (
             hashlib.sha256(identifier.encode()).hexdigest()
-            if kind in ("search", "batch")
+            if kind in ("search", "batch", "release_search")
             else identifier
         )
         cache_kind = "artwork-v4" if kind == "artwork" else kind
@@ -96,9 +99,9 @@ class MusicBrainzClient:
             "GET",
             (
                 f"{str(self.settings.musicbrainz_base_url).rstrip('/')}/release"
-                if kind == "artwork"
+                if kind in ("artwork", "release_search")
                 else f"{str(self.settings.musicbrainz_base_url).rstrip('/')}/recording"
-                if kind in ("search", "batch")
+                if kind in ("search", "batch", "release_search")
                 else f"{str(self.settings.musicbrainz_base_url).rstrip('/')}/{kind}/{identifier}"
             ),
             params={
@@ -110,7 +113,7 @@ class MusicBrainzClient:
             }
             if kind == "artwork"
             else {"query": identifier, "limit": "100" if kind == "batch" else "25", "fmt": "json"}
-            if kind in ("search", "batch")
+            if kind in ("search", "batch", "release_search")
             else {
                 "inc": "artists+isrcs+releases+release-groups"
                 if kind == "recording"
@@ -155,6 +158,38 @@ class MusicBrainzClient:
                         raise ValueError
                     if kind == "artwork":
                         result = self.parse_artwork(document, offset=page_offset)
+                    elif kind == "release_search":
+                        releases = document.get("releases")
+                        count, offset = document.get("count"), document.get("offset")
+                        if (
+                            not isinstance(releases, list)
+                            or len(releases) > 25
+                            or type(count) is not int
+                            or count < len(releases)
+                            or offset != 0
+                            or type(offset) is not int
+                        ):
+                            raise ValueError
+                        parsed = []
+                        for item in releases:
+                            if (
+                                not isinstance(item, dict)
+                                or not isinstance(item.get("title"), str)
+                                or not isinstance(item.get("barcode"), str)
+                            ):
+                                raise ValueError
+                            parsed.append(
+                                {
+                                    "id": str(UUID(item["id"])),
+                                    "title": item["title"],
+                                    "barcode": item["barcode"],
+                                }
+                            )
+                        result = {
+                            "status": "resolved" if parsed else "not found",
+                            "releases": parsed,
+                            "complete": count == len(parsed),
+                        }
                     elif kind == "recording":
                         result = {"status": "resolved", "recording": self.parse_recording(document)}
                     elif kind in ("search", "batch"):

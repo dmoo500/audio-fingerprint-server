@@ -1,10 +1,12 @@
 """Conservative metadata resolution when MusicBrainz has no ISRC association."""
 
+import json
 import logging
 from pathlib import Path
 
 import httpx
 import pytest
+from pydantic import ValidationError
 from test_metadata_gate import document
 from test_musicbrainz_validation import (
     ISRC,
@@ -24,15 +26,107 @@ from fingerprint_server.musicbrainz import (
     RecordingReviewRequired,
     VerificationPending,
 )
+from fingerprint_server.schemas import AvailabilityItem, SubmissionMetadata
 from fingerprint_server.worker import Worker
 
 METADATA = {"title": "Title", "artists": ["Artist"], "duration": 12.0, "isrc": ISRC}
 RELEASE = "f2148a15-2589-4aa3-8db5-528950f44d20"
 GROUP = "e80e2732-0343-42af-92c7-da4bdf9c30d6"
+BARCODE = "012345678905"
 
 
 def candidate(mbid: str = MBID, **fields):
     return {**recording(mbid), "length": 12000, "isrcs": [], **fields}
+
+
+@pytest.mark.parametrize(
+    "value", ["012345678904", "000000000000", "not-a-barcode", "１２３４５６７８"]
+)
+def test_invalid_album_barcode_is_rejected(value):
+    with pytest.raises(ValidationError):
+        SubmissionMetadata(album_barcode=value)
+
+
+def test_barcode_is_not_an_availability_identity():
+    with pytest.raises(ValidationError):
+        AvailabilityItem(format_id="ma-dejavu-landmarks-v2", index=0, album_barcode=BARCODE)
+
+
+@pytest.mark.parametrize("release_count", [1, 2, 26])
+async def test_barcode_scope_requires_one_complete_matching_release(tmp_path, release_count):
+    searches = []
+    release = {"id": RELEASE, "title": "Source album", "barcode": BARCODE}
+    another = {"id": GROUP, "title": "Source album", "barcode": BARCODE}
+
+    def reply(request):
+        query = request.url.params.get("query")
+        if request.url.path.endswith("/release"):
+            assert query and "barcode:" in query
+            releases = [release] + ([another] if release_count > 1 else [])
+            return httpx.Response(
+                200, json={"count": release_count, "offset": 0, "releases": releases}
+            )
+        if query:
+            searches.append(query)
+            recordings = [candidate()]
+            if f"reid:{RELEASE}" not in query:
+                recordings.append(candidate(OTHER))
+            return httpx.Response(
+                200, json={"count": len(recordings), "offset": 0, "recordings": recordings}
+            )
+        return httpx.Response(
+            200,
+            json=candidate(releases=[{"id": RELEASE, "title": "Source album"}]),
+        )
+
+    metadata = {k: v for k, v in METADATA.items() if k != "isrc"}
+    metadata.update(album="Source album", album_barcode=BARCODE)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(reply)) as client:
+        service = MusicBrainzService(online_store(tmp_path), online_settings(tmp_path), client)
+        if release_count == 1:
+            assert (await service.verify(metadata))["recording_mbid"] == MBID
+            assert f"reid:{RELEASE}" in searches[0]
+        else:
+            with pytest.raises(RecordingReviewRequired):
+                await service.verify(metadata)
+            assert all("reid:" not in query for query in searches)
+
+
+async def test_barcode_is_used_for_verification_but_not_published(tmp_path):
+    def reply(request):
+        query = request.url.params.get("query")
+        if request.url.path.endswith("/release"):
+            return httpx.Response(
+                200,
+                json={
+                    "count": 1,
+                    "offset": 0,
+                    "releases": [{"id": RELEASE, "title": "Source album", "barcode": BARCODE}],
+                },
+            )
+        if query:
+            return httpx.Response(200, json={"count": 1, "offset": 0, "recordings": [candidate()]})
+        return httpx.Response(
+            200, json=candidate(releases=[{"id": RELEASE, "title": "Source album"}])
+        )
+
+    store = online_store(tmp_path)
+    payload = document()
+    payload["metadata"] = {
+        "title": "Title",
+        "artists": ["Artist"],
+        "album": "Source album",
+        "duration": 12.0,
+        "album_barcode": BARCODE,
+    }
+    store.submit("barcode", json.dumps(payload), 10)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(reply)) as client:
+        worker = Worker(store, online_settings(tmp_path), client)
+        row = await run_until_idle(worker, store, "barcode")
+    assert row["state"] == "processed"
+    published = store.reference_metadata(row["reference_id"])
+    assert published["recording_mbid"] == MBID
+    assert "album_barcode" not in published
 
 
 @pytest.mark.parametrize("scope_field", ["release_mbid", "release_group_mbid"])
