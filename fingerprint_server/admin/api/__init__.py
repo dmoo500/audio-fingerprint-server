@@ -108,6 +108,7 @@ def routes() -> list[web.RouteDef]:
         web.post("/admin/api/tables/{dataset}/actions", tables.action, name="audit-table-action"),
         web.get("/admin/api/reviews", reviews.reviews),
         web.post("/admin/api/reviews", reviews.select_review, name="audit-review-selection"),
+        web.post("/admin/api/reviews/delete", reviews.delete_review, name="audit-review-deletion"),
         web.get("/admin/api/keys", credentials.list_keys),
         web.post("/admin/api/keys", credentials.change_key, name="audit-personal-key"),
         web.get("/admin/api/applications", credentials.applications),

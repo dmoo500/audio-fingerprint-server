@@ -105,6 +105,31 @@ async function select(item: Review) {
     busy.value = false;
   }
 }
+async function remove(item: Review) {
+  if (busy.value || loadError.value) return;
+  if (
+    !window.confirm(
+      `Permanently delete the submission for ${track(item) || "this review"}? Acoustic references and landmarks are retained.`,
+    )
+  )
+    return;
+  busy.value = true;
+  try {
+    await api("/reviews/delete", {
+      submission_id: item.submission_id,
+      confirmed: true,
+    });
+    notify("Submission deleted.");
+    await load();
+    if (!loadError.value && !items.value.length && skip.value > 0) {
+      await load(Math.max(0, skip.value - 50));
+    }
+  } catch (e) {
+    notify(errorMessage(e), "error");
+  } finally {
+    busy.value = false;
+  }
+}
 function page(delta: number) {
   void load(Math.max(0, skip.value + delta));
 }
@@ -285,6 +310,16 @@ onMounted(() => {
         Select recording and queue submission
       </button>
     </form>
+    <div class="actions">
+      <button
+        class="danger"
+        type="button"
+        :disabled="busy || !!loadError"
+        @click="remove(item)"
+      >
+        Delete submission
+      </button>
+    </div>
   </section>
   <nav v-if="skip || hasMore" class="pagination" aria-label="Review pages">
     <button class="secondary" :disabled="skip === 0 || busy" @click="page(-50)">

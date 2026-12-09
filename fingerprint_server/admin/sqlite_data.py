@@ -347,6 +347,20 @@ class SQLiteAdminData(AdminFilters):
             selected_mbid,
         )
 
+    def delete_musicbrainz_review(self, submission_id: str) -> None:
+        """Delete a still-pending review submission while preserving its references."""
+        with self.store.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            deleted = db.execute(
+                "DELETE FROM submissions WHERE id=? AND state=? "
+                "AND EXISTS (SELECT 1 FROM musicbrainz_reviews "
+                "WHERE submission_id=submissions.id AND selected_mbid IS NULL)",
+                (submission_id, SubmissionState.PENDING_METADATA),
+            ).rowcount
+            if deleted != 1:
+                raise ActionFailed("This MusicBrainz review is no longer pending")
+        LOGGER.info("Admin deleted MusicBrainz review submission=%s", submission_id)
+
     def mutate(self, ids: list[str], action: Literal["retry", "delete"]) -> None:
         """Atomically act on inactive submissions while preserving references."""
         if not ids or len(ids) > 100 or len(set(ids)) != len(ids):

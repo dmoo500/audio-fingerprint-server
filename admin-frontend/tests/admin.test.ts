@@ -8,6 +8,7 @@ import HistoryCharts from "../src/components/HistoryCharts.vue";
 import Overview from "../src/components/Overview.vue";
 import RecognitionStatistics from "../src/components/RecognitionStatistics.vue";
 import Reviews from "../src/components/Reviews.vue";
+import * as toast from "../src/composables/useToast";
 
 const response = (data: unknown, status = 200) => ({
   ok: status >= 200 && status < 300,
@@ -1199,6 +1200,69 @@ describe("table", () => {
 });
 
 describe("reviews and history", () => {
+  it("confirms deletion, reports failure and refreshes after success", async () => {
+    const fetch = vi.mocked(globalThis.fetch);
+    const notify = vi.fn();
+    vi.spyOn(toast, "useToast").mockReturnValue(notify);
+    const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValue(true);
+    vi.stubGlobal("confirm", confirm);
+    const review = {
+      submission_id: "s1",
+      title: "Song",
+      metadata: { artists: ["Artist"] },
+      candidates: [{ id: "mbid" }],
+    };
+    fetch
+      .mockResolvedValueOnce(response({ items: [review], has_more: false }) as Response)
+      .mockResolvedValueOnce(response({ detail: "Review no longer pending" }, 400) as Response)
+      .mockResolvedValueOnce(response({}) as Response)
+      .mockResolvedValueOnce(response({ items: [], has_more: false }) as Response);
+    const wrapper = mount(Reviews);
+    await flushPromises();
+    const button = wrapper.get("button.danger");
+    await button.trigger("click");
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(confirm).toHaveBeenCalledWith(
+      expect.stringContaining("Permanently delete the submission for Song - Artist"),
+    );
+    await button.trigger("click");
+    await flushPromises();
+    expect(notify).toHaveBeenCalledWith("Review no longer pending", "error");
+    expect(wrapper.text()).toContain("Song");
+    await button.trigger("click");
+    await flushPromises();
+    expect(fetch.mock.calls[2]?.[0]).toBe("/admin/api/reviews/delete");
+    expect(JSON.parse(String(fetch.mock.calls[2]?.[1]?.body))).toEqual({
+      submission_id: "s1",
+      confirmed: true,
+    });
+    expect(wrapper.text()).toContain("No pending MusicBrainz candidate reviews.");
+    expect(notify).toHaveBeenCalledWith("Submission deleted.");
+    wrapper.unmount();
+  });
+
+  it("returns to the previous page after deleting the last review", async () => {
+    const fetch = vi.mocked(globalThis.fetch);
+    vi.stubGlobal("confirm", vi.fn().mockReturnValue(true));
+    const review = { submission_id: "s1", title: "Song", candidates: [] };
+    fetch
+      .mockResolvedValueOnce(response({ items: [review], has_more: true }) as Response)
+      .mockResolvedValueOnce(response({ items: [review], has_more: false }) as Response)
+      .mockResolvedValueOnce(response({}) as Response)
+      .mockResolvedValueOnce(response({ items: [], has_more: false }) as Response)
+      .mockResolvedValueOnce(response({ items: [review], has_more: false }) as Response);
+    const wrapper = mount(Reviews);
+    await flushPromises();
+    await wrapper.findAll("button").find((button) => button.text() === "Next reviews")!.trigger("click");
+    await flushPromises();
+    await wrapper.get("button.danger").trigger("click");
+    await flushPromises();
+    expect(fetch.mock.calls[3]?.[0]).toBe("/admin/api/reviews?skip=50");
+    expect(fetch.mock.calls[4]?.[0]).toBe("/admin/api/reviews?skip=0");
+    expect(wrapper.text()).toContain("Song");
+    wrapper.unmount();
+  });
+
   it("retries the failed page without allowing changes to stale reviews", async () => {
     const fetch = vi.mocked(globalThis.fetch);
     const review = {

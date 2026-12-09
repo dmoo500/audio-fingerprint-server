@@ -360,6 +360,33 @@ def test_musicbrainz_reviews_are_authenticated_and_select_through_admin_data(cli
     assert "Select one of the listed MusicBrainz candidates" in response.text
 
 
+def test_musicbrainz_review_deletion_requires_session_origin_and_confirmation(client, monkeypatch):
+    from fingerprint_server.admin.errors import ActionFailed
+
+    delete = Mock()
+    monkeypatch.setattr(AdminData, "delete_musicbrainz_review", delete)
+    body = {"submission_id": "submission-a", "confirmed": True}
+    assert client.post("/admin/api/reviews/delete", headers=ORIGIN, json=body).status_code == 401
+    login(client)
+    assert client.post("/admin/api/reviews/delete", json=body).status_code == 403
+    for invalid in (
+        {"submission_id": "submission-a"},
+        body | {"confirmed": False},
+        body | {"submission_id": ""},
+    ):
+        assert (
+            client.post("/admin/api/reviews/delete", headers=ORIGIN, json=invalid).status_code
+            == 422
+        )
+    delete.assert_not_called()
+    assert client.post("/admin/api/reviews/delete", headers=ORIGIN, json=body).status_code == 200
+    delete.assert_called_once_with("submission-a")
+    delete.side_effect = ActionFailed("This MusicBrainz review is no longer pending")
+    response = client.post("/admin/api/reviews/delete", headers=ORIGIN, json=body)
+    assert response.status_code == 400
+    assert "no longer pending" in response.text
+
+
 def test_musicbrainz_selection_locks_and_validates_before_updates(monkeypatch):
     from contextlib import contextmanager
 
@@ -672,6 +699,58 @@ def test_postgres_musicbrainz_review_selection_is_membership_and_state_guarded(p
         ).fetchone()
     assert review["selected_mbid"] == "recording-b"
     assert data.musicbrainz_reviews() == []
+
+
+def test_postgres_review_deletion_is_guarded_and_preserves_reference(postgres):
+    from uuid import uuid4
+
+    from fingerprint_server.admin.errors import ActionFailed
+    from fingerprint_server.database.codes import SubmissionState
+
+    data = AdminData(configuration(postgres_schema="mb_delete_" + uuid4().hex))
+    data.store.initialize()
+    with data.store.connect(write=True) as db:
+        db.execute(
+            "INSERT INTO reference_tracks(reference_key,metadata,created_at) VALUES('ref','{}',1)"
+        )
+        db.execute(
+            'INSERT INTO landmarks(hash,reference_id,"offset") '
+            "SELECT %s,id,0 FROM reference_tracks WHERE reference_key='ref'",
+            (bytes(10),),
+        )
+        for submission_id, state, selected in (
+            ("pending", SubmissionState.PENDING_METADATA, None),
+            ("processed", SubmissionState.PROCESSED, None),
+            ("processing", SubmissionState.PROCESSING, None),
+            ("selected", SubmissionState.PENDING_METADATA, "mbid"),
+            ("no-review", SubmissionState.PENDING_METADATA, None),
+        ):
+            db.execute(
+                "INSERT INTO submissions(id,state,document,created_at,reference_id) "
+                "VALUES(%s,%s,'{}',1,'ref')",
+                (submission_id, state),
+            )
+            if submission_id != "no-review":
+                db.execute(
+                    "INSERT INTO musicbrainz_reviews VALUES(%s,'[]',%s)",
+                    (submission_id, selected),
+                )
+    for submission_id in ("missing", "no-review", "processed", "processing", "selected"):
+        with pytest.raises(ActionFailed, match="no longer pending"):
+            data.delete_musicbrainz_review(submission_id)
+    data.delete_musicbrainz_review("pending")
+    with data.store.connect() as db:
+        assert db.execute("SELECT id FROM submissions WHERE id='pending'").fetchone() is None
+        assert (
+            db.execute(
+                "SELECT submission_id FROM musicbrainz_reviews WHERE submission_id='pending'"
+            ).fetchone()
+            is None
+        )
+        assert db.execute("SELECT count(*) AS n FROM reference_tracks").fetchone()["n"] == 1
+        assert db.execute("SELECT count(*) AS n FROM landmarks").fetchone()["n"] == 1
+    with pytest.raises(ActionFailed, match="no longer pending"):
+        data.delete_musicbrainz_review("pending")
 
 
 def test_postgres_search_normalization_and_numeric_column_sort(postgres):

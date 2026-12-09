@@ -174,6 +174,48 @@ def test_review_selection_is_atomic_and_state_guarded(data: SQLiteAdminData) -> 
         data.select_musicbrainz_candidate("0", "candidate-a")
 
 
+def test_review_deletion_requires_open_pending_review_and_preserves_reference(
+    data: SQLiteAdminData,
+) -> None:
+    insert_examples(data)
+    with data.store.connect() as db:
+        db.execute("UPDATE submissions SET reference_id='ref' WHERE id='0'")
+        db.execute(
+            "INSERT INTO submissions(id,state,document,created_at) VALUES('6',?,'{}',1)",
+            (SubmissionState.PENDING_METADATA,),
+        )
+        db.execute(
+            "INSERT INTO landmark_hashes(hash) VALUES(?)",
+            (bytes(10),),
+        )
+        db.execute(
+            "INSERT INTO landmark_postings(hash_id,reference_id,offset) "
+            "SELECT h.id,r.id,0 FROM landmark_hashes h,reference_tracks r "
+            "WHERE r.reference_key='ref'"
+        )
+        for submission_id, selected in (("0", None), ("2", None), ("3", None), ("5", "mbid")):
+            db.execute(
+                "INSERT INTO musicbrainz_reviews VALUES(?, '[]', ?)",
+                (submission_id, selected),
+            )
+    for submission_id in ("missing", "1", "2", "3", "5", "6"):
+        with pytest.raises(ActionFailed, match="no longer pending"):
+            data.delete_musicbrainz_review(submission_id)
+    data.delete_musicbrainz_review("0")
+    with data.store.connect() as db:
+        assert db.execute("SELECT id FROM submissions WHERE id='0'").fetchone() is None
+        assert (
+            db.execute(
+                "SELECT submission_id FROM musicbrainz_reviews WHERE submission_id='0'"
+            ).fetchone()
+            is None
+        )
+        assert db.execute("SELECT count(*) FROM reference_tracks").fetchone()[0] == 1
+        assert db.execute("SELECT count(*) FROM landmarks").fetchone()[0] == 1
+    with pytest.raises(ActionFailed, match="no longer pending"):
+        data.delete_musicbrainz_review("0")
+
+
 def test_unknown_state_search_sort_and_retry(data: SQLiteAdminData) -> None:
     insert_examples(data)
     with data.store.connect() as db:

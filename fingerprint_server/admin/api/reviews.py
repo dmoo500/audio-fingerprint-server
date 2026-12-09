@@ -1,5 +1,7 @@
 """Admin MusicBrainz review routes."""
 
+from typing import Literal
+
 from aiohttp import web
 from pydantic import BaseModel, Field
 
@@ -11,6 +13,11 @@ from fingerprint_server.async_utils import run_sync
 class ReviewSelection(BaseModel):
     submission_id: str = Field(max_length=128)
     selected_mbid: str = Field(max_length=36)
+
+
+class ReviewDeletion(BaseModel):
+    submission_id: str = Field(min_length=1, max_length=128)
+    confirmed: Literal[True]
 
 
 async def reviews(request: web.Request) -> web.Response:
@@ -26,4 +33,11 @@ async def select_review(request: web.Request) -> web.Response:
     await run_sync(
         data_for(request).select_musicbrainz_candidate, body.submission_id, body.selected_mbid
     )
+    return web.json_response({})
+
+
+async def delete_review(request: web.Request) -> web.Response:
+    """Delete an explicitly confirmed pending review submission."""
+    body = await parse_model(request, ReviewDeletion)
+    await run_sync(data_for(request).delete_musicbrainz_review, body.submission_id)
     return web.json_response({})
