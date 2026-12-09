@@ -72,6 +72,8 @@ class Worker:
         self._reference_check_due = time.monotonic() + 30
         self._document_cursor = 0
         self._document_check_due = time.monotonic() + 30
+        self._cache_cursor = ""
+        self._cache_cleanup_due = time.monotonic() + 30
 
     async def run(self, pending_ids: list[str] | None = None) -> None:
         """Process queued work and eligible pending rechecks until cancelled."""
@@ -108,6 +110,18 @@ class Worker:
                     self._reference_cursor = cursor or (0, 0)
                     self._reference_check_due = time.monotonic() + (30 if cursor else 86400)
                     continue
+                if (
+                    self.settings.housekeeping_enabled
+                    and time.monotonic() >= self._cache_cleanup_due
+                ):
+                    cache_cursor, deleted = await run_sync(
+                        self.store.cleanup_musicbrainz_cache, self._cache_cursor
+                    )
+                    self._cache_cursor = cache_cursor or ""
+                    if deleted:
+                        LOGGER.info("Removed %s expired MusicBrainz cache entries", deleted)
+                    self._cache_cleanup_due = time.monotonic() + (5 if cache_cursor else 86400)
+                    continue
                 if isinstance(self.store, Store) and time.monotonic() >= self._document_check_due:
                     document_cursor = await run_sync(
                         self.store.compress_next_document, self._document_cursor
@@ -125,6 +139,8 @@ class Worker:
                         timeout = min(
                             timeout, max(0.1, self._document_check_due - time.monotonic())
                         )
+                    if self.settings.housekeeping_enabled:
+                        timeout = min(timeout, max(0.1, self._cache_cleanup_due - time.monotonic()))
                     await asyncio.wait_for(
                         self.wakeup.wait(),
                         timeout=timeout,

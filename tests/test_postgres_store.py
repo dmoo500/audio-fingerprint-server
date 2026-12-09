@@ -21,6 +21,7 @@ from pydantic import ValidationError
 from test_admin_history import assert_hourly_sampling
 from test_availability import MBID, publish
 from test_metadata_gate import document
+from test_pending_housekeeping import assert_expired_musicbrainz_cleanup
 from test_postgres_migration import migration as migration
 from test_postgres_migration import postgres as postgres
 from test_postgres_migration import source as source
@@ -36,6 +37,12 @@ from fingerprint_server.database.sqlite import QueryTooBroadError, QueueFullErro
 from fingerprint_server.reference_housekeeping import ReferenceHousekeeping
 from fingerprint_server.runtime import runtime
 from fingerprint_server.schemas import acoustic_reference_id, decode_submission
+
+
+def test_expired_musicbrainz_cache_cleanup(store, monkeypatch) -> None:
+    import fingerprint_server.database.postgres as storage
+
+    assert_expired_musicbrainz_cleanup(store, storage, monkeypatch)
 
 
 def test_artwork_additive_migration_and_queue(store) -> None:

@@ -51,7 +51,10 @@ from fingerprint_server.schemas import (
 from fingerprint_server.schemas import (
     metadata_complete,
 )
-from fingerprint_server.settings import MUSICBRAINZ_CACHE_TTL_DAYS
+from fingerprint_server.settings import (
+    MUSICBRAINZ_CACHE_CLEANUP_BATCH_SIZE,
+    MUSICBRAINZ_CACHE_TTL_DAYS,
+)
 
 MATCH_QUERY = f"""
     SELECT t.reference_key AS reference_id,t.recording_key,
@@ -307,6 +310,27 @@ class Store(StoreQueueMixin):
                 "INSERT OR REPLACE INTO enrichment_cache VALUES(?,?,?)",
                 (key, json.dumps(document), time.time() + MUSICBRAINZ_CACHE_TTL_DAYS * 86400),
             )
+
+    def cleanup_musicbrainz_cache(self, cursor: str) -> tuple[str | None, int]:
+        """Remove a bounded batch of expired MusicBrainz cache entries."""
+        with self.connect() as db:
+            keys = [
+                row[0]
+                for row in db.execute(
+                    "SELECT isrc FROM enrichment_cache WHERE isrc>? ORDER BY isrc LIMIT ?",
+                    (cursor, MUSICBRAINZ_CACHE_CLEANUP_BATCH_SIZE),
+                )
+            ]
+            if not keys:
+                return None, 0
+            placeholders = ",".join("?" for _ in keys)
+            result = db.execute(
+                f"DELETE FROM enrichment_cache WHERE isrc IN ({placeholders}) "
+                "AND substr(isrc,1,12)='musicbrainz:' AND expires_at<=?",
+                (*keys, time.time()),
+            )
+            next_cursor = keys[-1] if len(keys) == MUSICBRAINZ_CACHE_CLEANUP_BATCH_SIZE else None
+            return next_cursor, result.rowcount
 
     def match(self, query: list[tuple[str, int]]) -> list[dict[str, Any]]:
         """Rank offset-consistent matches, with distinct query pairs and bounded work."""

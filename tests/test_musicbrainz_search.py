@@ -587,6 +587,74 @@ async def test_empty_duration_search_preserves_album_fallback(tmp_path, monkeypa
         assert (await service.verify(metadata))["recording_mbid"] == MBID
 
 
+@pytest.mark.parametrize(
+    ("scoped", "direct", "resolved"),
+    [
+        ("one", "incomplete", True),
+        ("one", "complete_missing", False),
+        ("missing_album", "incomplete", False),
+        ("two", "incomplete", False),
+        ("incomplete", "incomplete", False),
+        ("unexpected_id", "incomplete", False),
+        ("one", "wrong_duration", False),
+    ],
+)
+async def test_other_release_requires_unique_search_and_recording_confirmation(
+    tmp_path, monkeypatch, scoped, direct, resolved
+):
+    source_release = {
+        "title": "Source single",
+        "release-group": {"primary-type": "Single", "secondary-types": []},
+    }
+    found = candidate(releases=[source_release], **{"release-count": 2})
+    competing = candidate(OTHER, releases=[{"title": "Another release"}], **{"release-count": 2})
+    searches = []
+    direct_calls = []
+
+    def reply(request):
+        if query := request.url.params.get("query"):
+            searches.append(query)
+            if 'release:"Source single"' not in query:
+                recordings = [found, competing]
+                return httpx.Response(200, json={"count": 2, "offset": 0, "recordings": recordings})
+            recordings = [
+                candidate("2bd4b578-2e51-4aa3-8db5-528950f44d20", releases=[source_release])
+                if scoped == "unexpected_id"
+                else candidate()
+                if scoped == "missing_album"
+                else found
+            ]
+            if scoped == "two":
+                recordings.append(competing)
+            count = 26 if scoped == "incomplete" else len(recordings)
+            return httpx.Response(200, json={"count": count, "offset": 0, "recordings": recordings})
+        direct_calls.append(request.url.path)
+        releases = [{"title": "Different release"}]
+        if direct == "complete_missing":
+            hydrated = candidate(releases=releases)
+        elif direct == "wrong_duration":
+            hydrated = candidate(length=15000, releases=releases, **{"release-count": 2})
+        else:
+            hydrated = candidate(releases=releases, **{"release-count": 2})
+        return httpx.Response(200, json=hydrated)
+
+    async def no_wait(_deadline):
+        pass
+
+    metadata = {key: value for key, value in METADATA.items() if key != "isrc"}
+    metadata["album"] = "Source single"
+    async with httpx.AsyncClient(transport=httpx.MockTransport(reply)) as client:
+        service = MusicBrainzService(online_store(tmp_path), online_settings(tmp_path), client)
+        monkeypatch.setattr(service, "_wait_until", no_wait)
+        if resolved:
+            assert (await service.verify(metadata))["recording_mbid"] == MBID
+        else:
+            with pytest.raises(RecordingReviewRequired):
+                await service.verify(metadata)
+    assert len(searches) == 2
+    assert bool(direct_calls) is (scoped not in ("two", "incomplete", "unexpected_id"))
+
+
 async def test_hydrated_recording_must_still_match(tmp_path):
     def reply(request):
         if "/isrc/" in request.url.path:

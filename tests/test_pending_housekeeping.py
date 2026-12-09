@@ -5,6 +5,7 @@ import hashlib
 import json
 import logging
 import sqlite3
+import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -35,6 +36,66 @@ from fingerprint_server.schemas import acoustic_reference_id, decode_submission
 from fingerprint_server.worker import Worker
 
 WEEK = 7 * 86400
+
+
+def assert_expired_musicbrainz_cleanup(store, storage_module, monkeypatch) -> None:
+    monkeypatch.setattr(storage_module, "MUSICBRAINZ_CACHE_CLEANUP_BATCH_SIZE", 2)
+    now = [1000.0]
+    monkeypatch.setattr(time, "time", lambda: now[0])
+    for key in ("audiodb:1", "musicbrainz:1", "musicbrainz:2", "musicbrainz:3"):
+        store.cache_enrichment(key, {"key": key})
+    now[0] += WEEK
+    store.cache_enrichment("musicbrainz:active", {"active": True})
+
+    cursor, deleted = store.cleanup_musicbrainz_cache("")
+    assert (cursor, deleted) == ("musicbrainz:1", 1)
+    cursor, deleted = store.cleanup_musicbrainz_cache(cursor)
+    assert (cursor, deleted) == ("musicbrainz:3", 2)
+    assert store.cleanup_musicbrainz_cache(cursor) == (None, 0)
+    assert store.cached_enrichment("musicbrainz:active") == {"active": True}
+    with store.connect() as db:
+        rows = db.execute("SELECT isrc FROM enrichment_cache ORDER BY isrc").fetchall()
+    assert [row["isrc"] for row in rows] == ["audiodb:1", "musicbrainz:active"]
+
+
+def test_expired_musicbrainz_cache_cleanup(tmp_path: Path, monkeypatch) -> None:
+    store = Store(tmp_path / "cache.db")
+    store.initialize()
+    assert_expired_musicbrainz_cleanup(store, storage, monkeypatch)
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+async def test_worker_cache_cleanup_respects_housekeeping(tmp_path: Path, enabled: bool) -> None:
+    config = online_settings(tmp_path).model_copy(
+        update={"musicbrainz_enabled": False, "housekeeping_enabled": enabled}
+    )
+    store = Store(config.database)
+    store.initialize()
+    store.cache_enrichment("musicbrainz:expired", {"value": 1})
+    with store.connect() as db:
+        db.execute("UPDATE enrichment_cache SET expires_at=0")
+    done = threading.Event()
+    cleanup = store.cleanup_musicbrainz_cache
+
+    def checked(cursor: str) -> tuple[str | None, int]:
+        result = cleanup(cursor)
+        done.set()
+        return result
+
+    store.cleanup_musicbrainz_cache = checked
+    async with httpx.AsyncClient() as client:
+        worker = Worker(store, config, client)
+        worker._cache_cleanup_due = 0
+        task = asyncio.create_task(worker.run())
+        try:
+            assert await asyncio.to_thread(done.wait, 1) is enabled
+        finally:
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+    with store.connect() as db:
+        remaining = db.execute("SELECT count(*) FROM enrichment_cache").fetchone()[0]
+    assert remaining == (0 if enabled else 1)
 
 
 def legacy_without_identifiers(store: Store) -> str:

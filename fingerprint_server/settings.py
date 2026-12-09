@@ -8,6 +8,7 @@ from pydantic import Field, HttpUrl, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 MUSICBRAINZ_CACHE_TTL_DAYS = 7
+MUSICBRAINZ_CACHE_CLEANUP_BATCH_SIZE = 100
 
 
 class Settings(BaseSettings):

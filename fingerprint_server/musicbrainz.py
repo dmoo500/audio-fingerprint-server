@@ -497,29 +497,8 @@ class MusicBrainzService(MusicBrainzClient):
                 and isinstance(album, str)
                 and _normalized_name(album)
             ):
-                scoped = await self.lookup("search", f"{query} AND release:{_search_phrase(album)}")
-                if scoped["status"] == "resolved" and scoped["complete"]:
-                    matches = {
-                        item["id"]
-                        for item in scoped["recordings"]
-                        if _metadata_matches(item, metadata, contextual=True)
-                    }
-                    if len(matches) == 1:
-                        identifier = next(iter(matches))
-                        hydrated = await self.lookup("recording", identifier)
-                        if (
-                            hydrated["status"] == "resolved"
-                            and hydrated["recording"]["id"] == identifier
-                            and _metadata_matches(hydrated["recording"], metadata, contextual=True)
-                            and any(
-                                _normalized_name(name) == _normalized_name(album)
-                                for name in hydrated["recording"]["albums"]
-                            )
-                        ):
-                            LOGGER.info(
-                                "MusicBrainz recording %s resolved by album search", identifier
-                            )
-                            return hydrated["recording"]
+                if recording := await self._search_album(query, album, metadata):
+                    return recording
             raise _MetadataSearchUnresolved("MusicBrainz metadata search missing or incomplete")
         candidates = {
             candidate["id"]: candidate
@@ -545,6 +524,15 @@ class MusicBrainzService(MusicBrainzClient):
         use_album = bool(album_candidates) and all(
             candidate["albums_complete"] for candidate in candidates.values()
         )
+        if (
+            len(candidates) > 1
+            and album_candidates
+            and not use_album
+            and not has_release_hint
+            and isinstance(album, str)
+        ):
+            if recording := await self._search_album(query, album, metadata, set(candidates)):
+                return recording
         if use_album:
             candidates = album_candidates
         if len(candidates) > 1:
@@ -587,6 +575,43 @@ class MusicBrainzService(MusicBrainzClient):
             raise VerificationPending("MusicBrainz metadata search recording not confirmed")
         LOGGER.info("MusicBrainz recording %s resolved by exact metadata", identifier)
         return hydrated["recording"]
+
+    async def _search_album(
+        self,
+        query: str,
+        album: str,
+        metadata: dict[str, Any],
+        candidate_ids: set[str] | None = None,
+    ) -> dict[str, Any] | None:
+        scoped = await self.lookup("search", f"{query} AND release:{_search_phrase(album)}")
+        if scoped["status"] != "resolved" or not scoped["complete"]:
+            return None
+        matches = {
+            item["id"]: item
+            for item in scoped["recordings"]
+            if _metadata_matches(item, metadata, contextual=True)
+        }
+        if len(matches) != 1:
+            return None
+        identifier, candidate = next(iter(matches.items()))
+        if candidate_ids is not None and identifier not in candidate_ids:
+            return None
+        hydrated = await self.lookup("recording", identifier)
+        if (
+            hydrated["status"] != "resolved"
+            or hydrated["recording"]["id"] != identifier
+            or not _metadata_matches(hydrated["recording"], metadata, contextual=True)
+        ):
+            return None
+        recording = hydrated["recording"]
+        album_name = _normalized_name(album)
+        if not any(_normalized_name(name) == album_name for name in recording["albums"]) and not (
+            not recording["albums_complete"]
+            and any(_normalized_name(name) == album_name for name in candidate["albums"])
+        ):
+            return None
+        LOGGER.info("MusicBrainz recording %s resolved by album search", identifier)
+        return recording
 
     async def _barcode_release(self, metadata: dict[str, Any]) -> str | None:
         barcode, album = metadata.get("album_barcode"), metadata.get("album")
