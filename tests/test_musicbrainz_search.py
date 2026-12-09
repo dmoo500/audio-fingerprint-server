@@ -3,6 +3,7 @@
 import json
 import logging
 from pathlib import Path
+from uuid import UUID
 
 import httpx
 import pytest
@@ -461,8 +462,8 @@ async def test_incomplete_search_uses_album_only_with_unique_confirmed_recording
         else:
             with pytest.raises(VerificationPending):
                 await service.verify(metadata)
-    assert len(searches) == 2
-    assert 'release:"Album"' in searches[1]
+    assert len(searches) == 3
+    assert 'release:"Album"' in searches[2]
     assert bool(direct) is (scoped_count == 1)
 
 
@@ -480,8 +481,110 @@ async def test_album_search_does_not_override_a_release_identifier(tmp_path):
         service = MusicBrainzService(online_store(tmp_path), online_settings(tmp_path), client)
         with pytest.raises(VerificationPending):
             await service.verify(metadata)
-    assert len(searches) == 2
+    assert len(searches) == 3
     assert all('release:"Album"' not in query for query in searches)
+
+
+@pytest.mark.parametrize(
+    "second_page", ["complete", "limit", "changed_count", "duplicate", "too_many"]
+)
+async def test_duration_search_loads_one_bounded_page_and_requires_completeness(
+    tmp_path, monkeypatch, second_page
+):
+    searches = []
+    first_page = [candidate(str(UUID(int=index + 100)), title="Different") for index in range(100)]
+    last_page = [candidate(str(UUID(int=index + 300)), title="Different") for index in range(18)]
+    last_page.append(candidate())
+
+    def reply(request):
+        if query := request.url.params.get("query"):
+            searches.append(request)
+            if "dur:" not in query:
+                return httpx.Response(
+                    200, json={"count": 26, "offset": 0, "recordings": [candidate()]}
+                )
+            assert "dur:[10000 TO 14000]" in query
+            assert request.url.params["limit"] == "100"
+            offset = int(request.url.params["offset"])
+            if offset == 0:
+                count = 201 if second_page == "too_many" else 200 if second_page == "limit" else 119
+                return httpx.Response(
+                    200, json={"count": count, "offset": 0, "recordings": first_page}
+                )
+            assert offset == 100
+            recordings = (
+                [candidate(str(UUID(int=index + 300)), title="Different") for index in range(99)]
+                + [candidate()]
+                if second_page == "limit"
+                else last_page.copy()
+            )
+            if second_page == "duplicate":
+                recordings[0] = first_page[0]
+            count = {"changed_count": 120, "limit": 200}.get(second_page, 119)
+            return httpx.Response(
+                200, json={"count": count, "offset": 100, "recordings": recordings}
+            )
+        return httpx.Response(200, json=candidate())
+
+    async def no_wait(_deadline):
+        pass
+
+    metadata = {key: value for key, value in METADATA.items() if key != "isrc"}
+    async with httpx.AsyncClient(transport=httpx.MockTransport(reply)) as client:
+        service = MusicBrainzService(online_store(tmp_path), online_settings(tmp_path), client)
+        monkeypatch.setattr(service, "_wait_until", no_wait)
+        if second_page in ("complete", "limit"):
+            assert (await service.verify(metadata))["recording_mbid"] == MBID
+            assert (await service.verify(metadata))["recording_mbid"] == MBID
+        else:
+            with pytest.raises(VerificationPending):
+                await service.verify(metadata)
+    assert len(searches) == (2 if second_page == "too_many" else 3)
+
+
+async def test_duration_search_outage_does_not_cache_partial_pages(tmp_path, monkeypatch):
+    first_page = [candidate(str(UUID(int=index + 100))) for index in range(100)]
+
+    def reply(request):
+        if request.url.params["offset"] == "0":
+            return httpx.Response(200, json={"count": 119, "offset": 0, "recordings": first_page})
+        return httpx.Response(503)
+
+    async def no_wait(_deadline):
+        pass
+
+    store = online_store(tmp_path)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(reply)) as client:
+        service = MusicBrainzService(store, online_settings(tmp_path), client)
+        monkeypatch.setattr(service, "_wait_until", no_wait)
+        with pytest.raises(MusicBrainzUnavailable):
+            await service.lookup("search_expanded", "recording:example")
+        assert service.cooldown_until > 0
+    with store.connect() as db:
+        assert db.execute("SELECT count(*) FROM enrichment_cache").fetchone()[0] == 0
+
+
+async def test_empty_duration_search_preserves_album_fallback(tmp_path, monkeypatch):
+    def reply(request):
+        if query := request.url.params.get("query"):
+            if "dur:" in query:
+                return httpx.Response(200, json={"count": 0, "offset": 0, "recordings": []})
+            if 'release:"Album"' in query:
+                return httpx.Response(
+                    200, json={"count": 1, "offset": 0, "recordings": [candidate()]}
+                )
+            return httpx.Response(200, json={"count": 26, "offset": 0, "recordings": [candidate()]})
+        return httpx.Response(200, json=candidate())
+
+    async def no_wait(_deadline):
+        pass
+
+    metadata = {key: value for key, value in METADATA.items() if key != "isrc"}
+    metadata["album"] = "Album"
+    async with httpx.AsyncClient(transport=httpx.MockTransport(reply)) as client:
+        service = MusicBrainzService(online_store(tmp_path), online_settings(tmp_path), client)
+        monkeypatch.setattr(service, "_wait_until", no_wait)
+        assert (await service.verify(metadata))["recording_mbid"] == MBID
 
 
 async def test_hydrated_recording_must_still_match(tmp_path):

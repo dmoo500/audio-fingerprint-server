@@ -476,6 +476,20 @@ class MusicBrainzService(MusicBrainzClient):
                         )
                         return hydrated["recording"]
         response = await self.lookup("search", query)
+        duration = metadata.get("duration")
+        if (
+            response["status"] == "resolved"
+            and not response["complete"]
+            and not isinstance(duration, bool)
+            and isinstance(duration, (int, float))
+            and math.isfinite(duration)
+            and duration > 0
+        ):
+            lower = max(0, math.ceil(duration * 1000 - 2000))
+            upper = math.floor(duration * 1000 + 2000)
+            narrowed = await self.lookup("search_expanded", f"{query} AND dur:[{lower} TO {upper}]")
+            if narrowed["status"] == "resolved" and narrowed["complete"]:
+                response = narrowed
         if response["status"] != "resolved" or not response["complete"]:
             if (
                 response["status"] == "resolved"

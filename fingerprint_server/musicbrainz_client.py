@@ -59,11 +59,36 @@ class MusicBrainzClient:
                 else "GET /release (recording artwork)"
                 if kind == "artwork"
                 else "GET /recording (metadata search)"
-                if kind == "search"
+                if kind in ("search", "search_expanded")
                 else "GET /release (barcode search)"
                 if kind == "release_search"
                 else f"GET /{kind}/{identifier}"
             )
+            if kind == "search_expanded":
+                key = self._cache_key(kind, identifier)
+                if (cached := await run_sync(self.store.cached_enrichment, key)) is not None:
+                    return cached
+                result = await self._lookup(kind, identifier, cache=False)
+                if "recordings" not in result:
+                    await run_sync(self.store.cache_enrichment, key, result)
+                    return result
+                recordings = result["recordings"]
+                if not result["complete"] and result["count"] <= 200 and len(recordings) == 100:
+                    second = await self._lookup(kind, identifier, page_offset=100, cache=False)
+                    if "recordings" not in second:
+                        raise EnrichmentError("MusicBrainz search pagination failed")
+                    recordings += second["recordings"]
+                    result = {
+                        **result,
+                        "recordings": recordings,
+                        "complete": second["count"] == result["count"] and second["complete"],
+                    }
+                result["complete"] = (
+                    result["complete"]
+                    and len({recording["id"] for recording in recordings}) == result["count"]
+                )
+                await run_sync(self.store.cache_enrichment, key, result)
+                return result
             result = await self._lookup(kind, identifier)
             if kind == "artwork" and result.get("status") == "resolved":
                 releases = list(result["releases"])
@@ -77,21 +102,12 @@ class MusicBrainzClient:
                 return {**result, "releases": releases}
             return result
 
-    async def _lookup(self, kind: str, identifier: str, *, page_offset: int = 0) -> dict[str, Any]:
+    async def _lookup(
+        self, kind: str, identifier: str, *, page_offset: int = 0, cache: bool = True
+    ) -> dict[str, Any]:
         """Perform a rate-limited lookup using a parser-versioned cache namespace."""
-        endpoint = hashlib.sha256(
-            str(self.settings.musicbrainz_base_url).rstrip("/").encode()
-        ).hexdigest()
-        cache_identifier = (
-            hashlib.sha256(identifier.encode()).hexdigest()
-            if kind in ("search", "batch", "release_search")
-            else identifier
-        )
-        cache_kind = "artwork-v4" if kind == "artwork" else kind
-        if kind == "artwork" and page_offset:
-            cache_identifier = f"{identifier}:{page_offset}"
-        key = f"musicbrainz:v{MUSICBRAINZ_CACHE_VERSION}:{endpoint}:{cache_kind}:{cache_identifier}"
-        if (cached := await run_sync(self.store.cached_enrichment, key)) is not None:
+        key = self._cache_key(kind, identifier, page_offset=page_offset)
+        if cache and (cached := await run_sync(self.store.cached_enrichment, key)) is not None:
             return cached
         await self._wait_until(self.next_lookup)
         self.next_lookup = time.monotonic() + 1.1
@@ -101,7 +117,7 @@ class MusicBrainzClient:
                 f"{str(self.settings.musicbrainz_base_url).rstrip('/')}/release"
                 if kind in ("artwork", "release_search")
                 else f"{str(self.settings.musicbrainz_base_url).rstrip('/')}/recording"
-                if kind in ("search", "batch", "release_search")
+                if kind in ("search", "search_expanded", "batch", "release_search")
                 else f"{str(self.settings.musicbrainz_base_url).rstrip('/')}/{kind}/{identifier}"
             ),
             params={
@@ -112,8 +128,13 @@ class MusicBrainzClient:
                 "fmt": "json",
             }
             if kind == "artwork"
-            else {"query": identifier, "limit": "100" if kind == "batch" else "25", "fmt": "json"}
-            if kind in ("search", "batch", "release_search")
+            else {
+                "query": identifier,
+                "limit": "100" if kind in ("batch", "search_expanded") else "25",
+                "fmt": "json",
+                **({"offset": str(page_offset)} if kind == "search_expanded" else {}),
+            }
+            if kind in ("search", "search_expanded", "batch", "release_search")
             else {
                 "inc": "artists+isrcs+releases+release-groups"
                 if kind == "recording"
@@ -192,23 +213,26 @@ class MusicBrainzClient:
                         }
                     elif kind == "recording":
                         result = {"status": "resolved", "recording": self.parse_recording(document)}
-                    elif kind in ("search", "batch"):
+                    elif kind in ("search", "search_expanded", "batch"):
                         recordings = document.get("recordings")
                         count, offset = document.get("count"), document.get("offset")
                         if (
                             not isinstance(recordings, list)
-                            or len(recordings) > (100 if kind == "batch" else 25)
+                            or len(recordings)
+                            > (100 if kind in ("batch", "search_expanded") else 25)
                             or type(count) is not int
-                            or count < len(recordings)
+                            or count < page_offset + len(recordings)
                             or type(offset) is not int
-                            or offset != 0
+                            or offset != page_offset
                         ):
                             raise ValueError
                         result = {
                             "status": "resolved" if recordings else "not found",
                             "recordings": [self.parse_recording(item) for item in recordings],
-                            "complete": count == len(recordings),
+                            "complete": count == page_offset + len(recordings),
                         }
+                        if kind == "search_expanded":
+                            result["count"] = count
                     else:
                         response_isrc = document.get("isrc")
                         if (
@@ -249,5 +273,22 @@ class MusicBrainzClient:
                     RecursionError,
                 ) as err:
                     raise EnrichmentError("Invalid MusicBrainz response") from err
-        await run_sync(self.store.cache_enrichment, key, result)
+        if cache:
+            await run_sync(self.store.cache_enrichment, key, result)
         return result
+
+    def _cache_key(self, kind: str, identifier: str, *, page_offset: int = 0) -> str:
+        endpoint = hashlib.sha256(
+            str(self.settings.musicbrainz_base_url).rstrip("/").encode()
+        ).hexdigest()
+        cache_identifier = (
+            hashlib.sha256(identifier.encode()).hexdigest()
+            if kind in ("search", "search_expanded", "batch", "release_search")
+            else identifier
+        )
+        cache_kind = "artwork-v4" if kind == "artwork" else kind
+        if kind == "artwork" and page_offset:
+            cache_identifier = f"{identifier}:{page_offset}"
+        return (
+            f"musicbrainz:v{MUSICBRAINZ_CACHE_VERSION}:{endpoint}:{cache_kind}:{cache_identifier}"
+        )
