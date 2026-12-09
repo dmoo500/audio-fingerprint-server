@@ -1236,6 +1236,85 @@ describe("reviews and history", () => {
     wrapper.unmount();
   });
 
+  it("distinguishes supplied album and track metadata from candidate details", async () => {
+    vi.mocked(globalThis.fetch).mockResolvedValue(
+      response({
+        items: [
+          {
+            submission_id: "s1",
+            title: "Submitted song",
+            metadata: {
+              artists: ["Submitted artist"],
+              album: "Submitted album",
+              album_barcode: "012345678905",
+              release_mbid: "submitted-release",
+              release_group_mbid: "submitted-release-group",
+              recording_mbid: "submitted-recording",
+              isrc: "USABC1234567",
+              duration: 123.5,
+            },
+            candidates: [
+              {
+                id: "candidate-recording",
+                title: "Candidate song",
+                length: 124000,
+              },
+            ],
+          },
+        ],
+        has_more: false,
+      }) as Response,
+    );
+    const wrapper = mount(Reviews);
+    await flushPromises();
+    const submitted = wrapper.get(".review-submitted").text();
+    expect(submitted).toContain("Submitted artist");
+    expect(submitted).toContain("Submitted album");
+    expect(submitted).toContain("012345678905");
+    expect(submitted).toContain("submitted-release");
+    expect(submitted).toContain("submitted-release-group");
+    expect(submitted).toContain("submitted-recording");
+    expect(submitted).toContain("USABC1234567");
+    expect(submitted).toContain("02:03");
+    expect(submitted).not.toContain("candidate-recording");
+    expect(wrapper.get(".candidate").text()).toContain("02:04");
+    wrapper.unmount();
+  });
+
+  it("marks missing submitted album identifiers instead of using candidate releases", async () => {
+    vi.mocked(globalThis.fetch).mockResolvedValue(
+      response({
+        items: [
+          {
+            submission_id: "s1",
+            metadata: { album: "Submitted album" },
+            candidates: [{ id: "candidate", albums: ["Candidate album"] }],
+          },
+        ],
+        has_more: false,
+      }) as Response,
+    );
+    const wrapper = mount(Reviews);
+    await flushPromises();
+    const submitted = wrapper.get(".review-submitted").text();
+    expect(submitted).toContain("Submitted album");
+    const fields = wrapper.findAll(".review-metadata > div");
+    for (const label of [
+      "Album barcode",
+      "Release MBID",
+      "Release group MBID",
+    ]) {
+      expect(
+        fields
+          .find((field) => field.get("dt").text() === label)
+          ?.get("dd")
+          .text(),
+      ).toBe("Not supplied");
+    }
+    expect(submitted).not.toContain("Candidate album");
+    wrapper.unmount();
+  });
+
   it("offers a selected manual copy fallback and submits the chosen recording", async () => {
     const fetch = vi.mocked(globalThis.fetch);
     const review = {

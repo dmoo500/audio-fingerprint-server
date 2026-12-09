@@ -22,6 +22,12 @@ type Review = {
   metadata?: {
     artists?: string | string[];
     album?: string | null;
+    album_barcode?: string | null;
+    release_mbid?: string | null;
+    release_group_mbid?: string | null;
+    recording_mbid?: string | null;
+    isrc?: string | null;
+    duration?: number | null;
     disc_number?: number | null;
     track_number?: number | null;
   };
@@ -43,7 +49,7 @@ function track(item: Review) {
   return [item.title, text(item.metadata?.artists)].filter(Boolean).join(" - ");
 }
 function duration(length: number) {
-  const seconds = Math.floor(length / 1000);
+  const seconds = Math.floor(length);
   const part = (n: number) => String(n).padStart(2, "0");
   return `${seconds >= 3600 ? `${part(Math.floor(seconds / 3600))}:` : ""}${part(Math.floor(seconds / 60) % 60)}:${part(seconds % 60)}`;
 }
@@ -154,23 +160,80 @@ onMounted(() => {
         Could not copy automatically. Press Ctrl+C or Command+C.
       </small>
     </div>
-    <p class="muted">
-      Submission <code>{{ item.submission_id }}</code>
-    </p>
-    <p
-      v-if="item.metadata?.disc_number || item.metadata?.track_number"
-      class="muted"
-    >
-      Submitted position<span v-if="item.metadata.album">
-        on {{ item.metadata.album }}</span
-      >:<span v-if="item.metadata.disc_number">
-        disc {{ item.metadata.disc_number }}</span
-      ><span v-if="item.metadata.track_number">
-        {{ item.metadata.disc_number ? "·" : "" }} track
-        {{ item.metadata.track_number }}</span
-      >. Numbering can differ between sources.
-    </p>
+    <div class="review-submitted">
+      <h3>Submitted metadata</h3>
+      <dl class="review-metadata">
+        <div>
+          <dt>Artist</dt>
+          <dd>{{ text(item.metadata?.artists) || "Not supplied" }}</dd>
+        </div>
+        <div>
+          <dt>Album</dt>
+          <dd>{{ item.metadata?.album || "Not supplied" }}</dd>
+        </div>
+        <div>
+          <dt>Album barcode</dt>
+          <dd>
+            <code v-if="item.metadata?.album_barcode">{{
+              item.metadata.album_barcode
+            }}</code>
+            <span v-else>Not supplied</span>
+          </dd>
+        </div>
+        <div>
+          <dt>Release MBID</dt>
+          <dd>
+            <code v-if="item.metadata?.release_mbid">{{
+              item.metadata.release_mbid
+            }}</code>
+            <span v-else>Not supplied</span>
+          </dd>
+        </div>
+        <div>
+          <dt>Release group MBID</dt>
+          <dd>
+            <code v-if="item.metadata?.release_group_mbid">{{
+              item.metadata.release_group_mbid
+            }}</code>
+            <span v-else>Not supplied</span>
+          </dd>
+        </div>
+        <div v-if="item.metadata?.isrc">
+          <dt>ISRC</dt>
+          <dd>
+            <code>{{ item.metadata.isrc }}</code>
+          </dd>
+        </div>
+        <div v-if="item.metadata?.recording_mbid">
+          <dt>Recording MBID</dt>
+          <dd>
+            <code>{{ item.metadata.recording_mbid }}</code>
+          </dd>
+        </div>
+        <div v-if="item.metadata?.duration != null">
+          <dt>Duration</dt>
+          <dd>{{ duration(item.metadata.duration) }}</dd>
+        </div>
+      </dl>
+      <p
+        v-if="item.metadata?.disc_number || item.metadata?.track_number"
+        class="muted"
+      >
+        Submitted position<span v-if="item.metadata.album">
+          on {{ item.metadata.album }}</span
+        >:<span v-if="item.metadata.disc_number">
+          disc {{ item.metadata.disc_number }}</span
+        ><span v-if="item.metadata.track_number">
+          {{ item.metadata.disc_number ? "·" : "" }} track
+          {{ item.metadata.track_number }}</span
+        >. Numbering can differ between sources.
+      </p>
+      <p class="muted review-submission-id">
+        Submission <code>{{ item.submission_id }}</code>
+      </p>
+    </div>
     <form @submit.prevent="select(item)">
+      <h3>MusicBrainz candidates</h3>
       <div
         v-for="candidate in item.candidates"
         :key="candidate.id"
@@ -189,7 +252,7 @@ onMounted(() => {
             ><br />{{ text(candidate.artists) || "Unknown artist"
             }}<br />Recording MBID: <code>{{ candidate.id }}</code
             ><span v-if="candidate.length != null">
-              · Length: {{ duration(candidate.length) }}</span
+              · Length: {{ duration(candidate.length / 1000) }}</span
             ><span v-if="candidate.disambiguation">
               · {{ candidate.disambiguation }}</span
             ><span v-if="candidate.earliest_album"

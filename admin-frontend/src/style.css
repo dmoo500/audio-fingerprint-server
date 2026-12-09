@@ -153,7 +153,14 @@ summary { cursor: pointer; }
 .details dt { font-weight: 700; }
 .details dd { margin: 0; min-width: 0; }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
-.candidate { border: 1px solid #e0e5ec; padding: .8rem; margin-bottom: .5rem; }
+.review-submitted { padding: 1rem; margin: 1rem 0 1.25rem; border: 1px solid #dce2eb; border-radius: .4rem; background: #f5f8fc; }
+.review-submitted h3 { margin-bottom: .75rem; }
+.review-metadata { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: .75rem 1rem; margin: 0; }
+.review-metadata dt { color: #667387; font-size: .8rem; font-weight: 700; }
+.review-metadata dd { margin: .2rem 0 0; overflow-wrap: anywhere; }
+.review-submitted p { margin: .75rem 0 0; }
+.review-submission-id { font-size: .85rem; overflow-wrap: anywhere; }
+.candidate { border: 1px solid #e0e5ec; border-radius: .4rem; padding: .9rem; margin-bottom: .75rem; }
 .candidate > label { align-items: flex-start; }
 .candidate details { margin: .5rem 0 0 1.5rem; }
 @media (max-width: 600px) { main { padding: 1rem; } .details { grid-template-columns: 1fr; } .details dd { margin-bottom: .5rem; } }
@@ -184,6 +191,8 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
 [data-theme="dark"] .topbar > a { color: white; }
 [data-theme="dark"] :is(.card, .donut > div) { background: var(--surface); border-color: var(--line); }
 [data-theme="dark"] :is(.subheader, .muted, small, .chart-axis, .chart-dates, .table-search, .records-table td.empty-cell) { color: var(--soft-text); }
+[data-theme="dark"] .review-submitted { background: var(--raised); border-color: var(--line); }
+[data-theme="dark"] .review-metadata dt { color: var(--soft-text); }
 [data-theme="dark"] .live-popover { background: var(--raised); border-color: var(--line); }
 [data-theme="dark"] :is(th, td, .candidate, .table-tools, .table-controls) { border-color: var(--line); }
 [data-theme="dark"] :is(th, .records-table th, .table-footer, .records-table tbody tr:hover) { background: var(--raised); color: inherit; }
