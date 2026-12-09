@@ -10,7 +10,9 @@ When upload capabilities advertise `release_hints_version: 1`, a submission's `m
 
 A supplied Recording MBID still takes the direct verification path. When the worker falls back to searching by track metadata, it tries the release scope first and checks the association on the recording before using it. Missing, incomplete or conflicting evidence falls back to ordinary matching and review. Release hints do not replace the submitted album or become recording identity. Update all replicas behind a shared gateway before using the capability.
 
-When capabilities advertise `album_barcode_hints_version: 1`, uploads may additionally include a valid GTIN as `metadata.album_barcode`. The server uses a complete barcode release search only when one matching album release is found, and confirms the recording separately. The barcode is a hint, not a recording identifier; it is not included in published reference metadata. Omit it for receivers that do not advertise this capability.
+When capabilities advertise `album_barcode_hints_version: 1`, uploads may additionally include a valid GTIN as `metadata.album_barcode`. The server uses a complete barcode release search only when exactly one release has that barcode and its album name matches, including a colon-separated subtitle; it confirms the recording separately. The barcode is a hint, not a recording identifier; it is not included in published reference metadata. Omit it for receivers that do not advertise this capability.
+
+When capabilities advertise `track_position_hints_version: 1`, uploads may include positive integer `metadata.disc_number` (up to 999) and `metadata.track_number` (up to 9999) from the same unambiguous album association. They are shown during manual review, not used to choose a recording automatically or published in reference metadata. Omit them on older receivers.
 
 ### Availability
 

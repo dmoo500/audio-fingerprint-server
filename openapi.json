@@ -318,6 +318,19 @@
             ],
             "default": null,
             "title": "Release Hints Version"
+          },
+          "track_position_hints_version": {
+            "anyOf": [
+              {
+                "const": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Track Position Hints Version"
           }
         },
         "required": [
@@ -852,6 +865,20 @@
             "title": "Artists",
             "type": "array"
           },
+          "disc_number": {
+            "anyOf": [
+              {
+                "maximum": 999,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Disc Number"
+          },
           "duration": {
             "anyOf": [
               {
@@ -927,6 +954,20 @@
             ],
             "default": null,
             "title": "Title"
+          },
+          "track_number": {
+            "anyOf": [
+              {
+                "maximum": 9999,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Track Number"
           }
         },
         "title": "SubmissionMetadata",

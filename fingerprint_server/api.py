@@ -262,6 +262,7 @@ def create_router() -> web.RouteTableDef:
                 "availability_version": 1,
                 "release_hints_version": 1,
                 "album_barcode_hints_version": 1,
+                "track_position_hints_version": 1,
                 "recognition_landmarks_version": 1,
             }
         )

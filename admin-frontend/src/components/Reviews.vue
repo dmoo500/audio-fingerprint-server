@@ -19,7 +19,12 @@ type Candidate = {
 type Review = {
   submission_id: string;
   title?: string;
-  metadata?: { artists?: string | string[] };
+  metadata?: {
+    artists?: string | string[];
+    album?: string | null;
+    disc_number?: number | null;
+    track_number?: number | null;
+  };
   candidates: Candidate[];
 };
 const items = ref<Review[]>([]);
@@ -151,6 +156,19 @@ onMounted(() => {
     </div>
     <p class="muted">
       Submission <code>{{ item.submission_id }}</code>
+    </p>
+    <p
+      v-if="item.metadata?.disc_number || item.metadata?.track_number"
+      class="muted"
+    >
+      Submitted position<span v-if="item.metadata.album">
+        on {{ item.metadata.album }}</span
+      >:<span v-if="item.metadata.disc_number">
+        disc {{ item.metadata.disc_number }}</span
+      ><span v-if="item.metadata.track_number">
+        {{ item.metadata.disc_number ? "·" : "" }} track
+        {{ item.metadata.track_number }}</span
+      >. Numbering can differ between sources.
     </p>
     <form @submit.prevent="select(item)">
       <div

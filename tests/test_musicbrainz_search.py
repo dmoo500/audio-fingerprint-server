@@ -52,6 +52,29 @@ def test_barcode_is_not_an_availability_identity():
         AvailabilityItem(format_id="ma-dejavu-landmarks-v2", index=0, album_barcode=BARCODE)
 
 
+@pytest.mark.parametrize("value", [0, -1, True, 1.5, "1"])
+@pytest.mark.parametrize("field", ["disc_number", "track_number"])
+def test_invalid_track_positions_are_rejected(field, value):
+    with pytest.raises(ValidationError):
+        SubmissionMetadata(**{field: value})
+    with pytest.raises(ValidationError):
+        AvailabilityItem(format_id="ma-dejavu-landmarks-v2", index=0, **{field: 1})
+
+
+async def test_track_positions_never_automatically_resolve_ambiguous_recordings(tmp_path):
+    def reply(request):
+        assert "query" in request.url.params
+        recordings = [candidate(), candidate(OTHER)]
+        return httpx.Response(200, json={"count": 2, "offset": 0, "recordings": recordings})
+
+    metadata = {key: value for key, value in METADATA.items() if key != "isrc"}
+    metadata.update(album="Source album", release_mbid=RELEASE, disc_number=1, track_number=19)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(reply)) as client:
+        service = MusicBrainzService(online_store(tmp_path), online_settings(tmp_path), client)
+        with pytest.raises(RecordingReviewRequired):
+            await service.verify(metadata)
+
+
 @pytest.mark.parametrize("release_count", [1, 2, 26])
 async def test_barcode_scope_requires_one_complete_matching_release(tmp_path, release_count):
     searches = []
@@ -92,6 +115,167 @@ async def test_barcode_scope_requires_one_complete_matching_release(tmp_path, re
             assert all("reid:" not in query for query in searches)
 
 
+@pytest.mark.parametrize(
+    ("album", "release_album", "multiple", "scoped"),
+    [
+        ("Source album", "Source album: Longer subtitle", False, True),
+        ("Source album: Longer subtitle", "Source album", False, True),
+        ("Source album live", "Source album: Longer subtitle", False, False),
+        ("Source album", "Source album: Longer subtitle", True, False),
+    ],
+)
+async def test_barcode_album_subtitle_requires_unambiguous_release(
+    tmp_path, album, release_album, multiple, scoped
+):
+    searches = []
+    release = {"id": RELEASE, "title": release_album, "barcode": BARCODE}
+    another = {"id": GROUP, "title": "Different album", "barcode": BARCODE}
+
+    def reply(request):
+        query = request.url.params.get("query")
+        if request.url.path.endswith("/release"):
+            releases = [release, another] if multiple else [release]
+            return httpx.Response(
+                200, json={"count": len(releases), "offset": 0, "releases": releases}
+            )
+        if query:
+            searches.append(query)
+            recordings = [candidate()]
+            if f"reid:{RELEASE}" not in query:
+                recordings.append(candidate(OTHER))
+            return httpx.Response(
+                200, json={"count": len(recordings), "offset": 0, "recordings": recordings}
+            )
+        return httpx.Response(
+            200, json=candidate(releases=[{"id": RELEASE, "title": release_album}])
+        )
+
+    metadata = {k: v for k, v in METADATA.items() if k != "isrc"}
+    metadata.update(album=album, album_barcode=BARCODE)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(reply)) as client:
+        service = MusicBrainzService(online_store(tmp_path), online_settings(tmp_path), client)
+        if scoped:
+            assert (await service.verify(metadata))["recording_mbid"] == MBID
+            assert f"reid:{RELEASE}" in searches[0]
+        else:
+            with pytest.raises(RecordingReviewRequired):
+                await service.verify(metadata)
+            assert all("reid:" not in query for query in searches)
+
+
+async def test_barcode_album_subtitle_still_requires_recording_confirmation(tmp_path):
+    searches = []
+    hydrated = []
+
+    def reply(request):
+        query = request.url.params.get("query")
+        if request.url.path.endswith("/release"):
+            return httpx.Response(
+                200,
+                json={
+                    "count": 1,
+                    "offset": 0,
+                    "releases": [
+                        {
+                            "id": RELEASE,
+                            "title": "Source album: Longer subtitle",
+                            "barcode": BARCODE,
+                        }
+                    ],
+                },
+            )
+        if query:
+            searches.append(query)
+            recordings = [candidate()] if f"reid:{RELEASE}" in query else []
+            return httpx.Response(
+                200, json={"count": len(recordings), "offset": 0, "recordings": recordings}
+            )
+        hydrated.append(request.url.path)
+        return httpx.Response(
+            200,
+            json=candidate(
+                length=40000,
+                releases=[{"id": RELEASE, "title": "Source album: Longer subtitle"}],
+            ),
+        )
+
+    metadata = {k: v for k, v in METADATA.items() if k != "isrc"}
+    metadata.update(album="Source album", album_barcode=BARCODE)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(reply)) as client:
+        service = MusicBrainzService(online_store(tmp_path), online_settings(tmp_path), client)
+        with pytest.raises(VerificationPending):
+            await service.verify(metadata)
+    assert f"reid:{RELEASE}" in searches[0]
+    assert hydrated == [f"/ws/2/recording/{MBID}"]
+
+
+@pytest.mark.parametrize("with_recording_id", [False, True])
+@pytest.mark.parametrize("hint", [None, RELEASE, OTHER])
+async def test_live_barcode_release_matches_and_reverifies(tmp_path, with_recording_id, hint):
+    release = {"id": RELEASE, "title": "The Live Record: Longer subtitle", "barcode": BARCODE}
+    live = candidate(
+        disambiguation="live, The Live Record",
+        releases=[{"id": RELEASE, "title": release["title"]}],
+    )
+
+    def reply(request):
+        if "/isrc/" in request.url.path:
+            return httpx.Response(404)
+        if request.url.path.endswith("/release"):
+            return httpx.Response(200, json={"count": 1, "offset": 0, "releases": [release]})
+        if "query" in request.url.params:
+            return httpx.Response(200, json={"count": 1, "offset": 0, "recordings": [live]})
+        return httpx.Response(200, json=live)
+
+    metadata = {**METADATA, "album": "The Live Record", "album_barcode": BARCODE}
+    if with_recording_id:
+        metadata["recording_mbid"] = MBID
+    if hint:
+        metadata["release_mbid"] = hint
+    async with httpx.AsyncClient(transport=httpx.MockTransport(reply)) as client:
+        service = MusicBrainzService(online_store(tmp_path), online_settings(tmp_path), client)
+        if hint == OTHER:
+            with pytest.raises(VerificationPending):
+                await service.verify(metadata)
+        else:
+            assert (await service.verify(metadata))["recording_mbid"] == MBID
+
+
+@pytest.mark.parametrize(
+    ("disambiguation", "recording_release", "length"),
+    [
+        ("live, The Live Record, remix", RELEASE, 12000),
+        ("live, Different album", RELEASE, 12000),
+        ("live, The Live Record", OTHER, 12000),
+        ("live, The Live Record", RELEASE, 15000),
+    ],
+)
+async def test_live_barcode_context_never_replaces_recording_checks(
+    tmp_path, disambiguation, recording_release, length
+):
+    release = {"id": RELEASE, "title": "The Live Record: Longer subtitle", "barcode": BARCODE}
+    live = candidate(
+        disambiguation=disambiguation,
+        length=length,
+        releases=[{"id": recording_release, "title": release["title"]}],
+    )
+
+    def reply(request):
+        if "/isrc/" in request.url.path:
+            return httpx.Response(404)
+        if request.url.path.endswith("/release"):
+            return httpx.Response(200, json={"count": 1, "offset": 0, "releases": [release]})
+        if "query" in request.url.params:
+            return httpx.Response(200, json={"count": 1, "offset": 0, "recordings": [live]})
+        return httpx.Response(200, json=live)
+
+    metadata = {**METADATA, "album": "The Live Record", "album_barcode": BARCODE}
+    async with httpx.AsyncClient(transport=httpx.MockTransport(reply)) as client:
+        service = MusicBrainzService(online_store(tmp_path), online_settings(tmp_path), client)
+        with pytest.raises(VerificationPending):
+            await service.verify(metadata)
+
+
 async def test_barcode_is_used_for_verification_but_not_published(tmp_path):
     def reply(request):
         query = request.url.params.get("query")
@@ -118,6 +302,8 @@ async def test_barcode_is_used_for_verification_but_not_published(tmp_path):
         "album": "Source album",
         "duration": 12.0,
         "album_barcode": BARCODE,
+        "disc_number": 1,
+        "track_number": 20,
     }
     store.submit("barcode", json.dumps(payload), 10)
     async with httpx.AsyncClient(transport=httpx.MockTransport(reply)) as client:
@@ -127,6 +313,8 @@ async def test_barcode_is_used_for_verification_but_not_published(tmp_path):
     published = store.reference_metadata(row["reference_id"])
     assert published["recording_mbid"] == MBID
     assert "album_barcode" not in published
+    assert "disc_number" not in published
+    assert "track_number" not in published
 
 
 @pytest.mark.parametrize("scope_field", ["release_mbid", "release_group_mbid"])
@@ -234,6 +422,66 @@ async def test_ambiguous_or_truncated_results_stay_pending(tmp_path, count):
         service = MusicBrainzService(online_store(tmp_path), online_settings(tmp_path), client)
         with pytest.raises(VerificationPending):
             await service.verify(dict(METADATA))
+
+
+@pytest.mark.parametrize(
+    ("scoped_count", "scoped_candidates", "hydrated", "resolved"),
+    [
+        (1, [candidate()], candidate(), True),
+        (26, [candidate()], candidate(), False),
+        (2, [candidate(), candidate(OTHER)], candidate(), False),
+        (1, [candidate()], candidate(releases=[{"title": "Different album"}]), False),
+        (1, [candidate()], candidate(disambiguation="live"), False),
+    ],
+)
+async def test_incomplete_search_uses_album_only_with_unique_confirmed_recording(
+    tmp_path, scoped_count, scoped_candidates, hydrated, resolved
+):
+    searches = []
+    direct = []
+
+    def reply(request):
+        if query := request.url.params.get("query"):
+            searches.append(query)
+            if 'release:"Album"' in query:
+                return httpx.Response(
+                    200,
+                    json={"count": scoped_count, "offset": 0, "recordings": scoped_candidates},
+                )
+            return httpx.Response(200, json={"count": 26, "offset": 0, "recordings": [candidate()]})
+        direct.append(request.url.path)
+        return httpx.Response(200, json=hydrated)
+
+    metadata = {key: value for key, value in METADATA.items() if key != "isrc"}
+    metadata["album"] = "Album"
+    async with httpx.AsyncClient(transport=httpx.MockTransport(reply)) as client:
+        service = MusicBrainzService(online_store(tmp_path), online_settings(tmp_path), client)
+        if resolved:
+            assert (await service.verify(metadata))["recording_mbid"] == MBID
+        else:
+            with pytest.raises(VerificationPending):
+                await service.verify(metadata)
+    assert len(searches) == 2
+    assert 'release:"Album"' in searches[1]
+    assert bool(direct) is (scoped_count == 1)
+
+
+async def test_album_search_does_not_override_a_release_identifier(tmp_path):
+    searches = []
+
+    def reply(request):
+        query = request.url.params["query"]
+        searches.append(query)
+        return httpx.Response(200, json={"count": 26, "offset": 0, "recordings": [candidate()]})
+
+    metadata = {key: value for key, value in METADATA.items() if key != "isrc"}
+    metadata.update(album="Album", release_mbid=RELEASE)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(reply)) as client:
+        service = MusicBrainzService(online_store(tmp_path), online_settings(tmp_path), client)
+        with pytest.raises(VerificationPending):
+            await service.verify(metadata)
+    assert len(searches) == 2
+    assert all('release:"Album"' not in query for query in searches)
 
 
 async def test_hydrated_recording_must_still_match(tmp_path):
@@ -394,8 +642,9 @@ async def test_malformed_search_not_cached(tmp_path, body):
 
 
 @pytest.mark.parametrize("with_isrc", [True, False])
+@pytest.mark.parametrize("incomplete_broad_search", [True, False])
 async def test_worker_publishes_recovered_recording_without_changing_submission(
-    tmp_path, with_isrc
+    tmp_path, with_isrc, incomplete_broad_search
 ):
     import json
 
@@ -411,8 +660,11 @@ async def test_worker_publishes_recovered_recording_without_changing_submission(
     def reply(request):
         if "/isrc/" in request.url.path:
             return httpx.Response(404)
-        if "query" in request.url.params:
-            return httpx.Response(200, json={"count": 1, "offset": 0, "recordings": [candidate()]})
+        if query := request.url.params.get("query"):
+            count = 26 if incomplete_broad_search and 'release:"Album"' not in query else 1
+            return httpx.Response(
+                200, json={"count": count, "offset": 0, "recordings": [candidate()]}
+            )
         return httpx.Response(200, json=candidate())
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(reply)) as client:

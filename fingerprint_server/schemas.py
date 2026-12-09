@@ -141,6 +141,8 @@ class SubmissionMetadata(Metadata):
     """Metadata and optional evidence associated with an upload."""
 
     album_barcode: str | None = None
+    disc_number: int | None = Field(default=None, strict=True, ge=1, le=999)
+    track_number: int | None = Field(default=None, strict=True, ge=1, le=9999)
 
     @field_validator("album_barcode")
     @classmethod

@@ -104,6 +104,7 @@ async def test_auth_limits_and_capability(tmp_path: Path) -> None:
         capabilities = (await client.get("/api/v1/dejavu/capabilities", headers=headers)).json()
         assert capabilities["availability_version"] == 1
         assert capabilities["release_hints_version"] == 1
+        assert capabilities["track_position_hints_version"] == 1
 
 
 async def test_preflight_uses_local_published_data_without_upstream(

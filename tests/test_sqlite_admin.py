@@ -154,11 +154,17 @@ def test_review_selection_is_atomic_and_state_guarded(data: SQLiteAdminData) -> 
     insert_examples(data)
     with data.store.connect() as db:
         db.execute(
+            "UPDATE submissions SET document=json_set(document,"
+            "'$.metadata.disc_number',1,'$.metadata.track_number',19) WHERE id='0'"
+        )
+        db.execute(
             "INSERT INTO musicbrainz_reviews(submission_id,candidates) VALUES(?,?)",
             ("0", json.dumps([{"id": "candidate-a"}, {"id": "candidate-b"}])),
         )
     assert data.musicbrainz_reviews()[0]["title"] == "Title 0"
     assert data.musicbrainz_reviews()[0]["metadata"]["artists"] == ["Artist"]
+    assert data.musicbrainz_reviews()[0]["metadata"]["disc_number"] == 1
+    assert data.musicbrainz_reviews()[0]["metadata"]["track_number"] == 19
     with pytest.raises(ActionFailed):
         data.select_musicbrainz_candidate("0", "other")
     data.select_musicbrainz_candidate("0", "candidate-b")

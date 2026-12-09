@@ -1241,7 +1241,12 @@ describe("reviews and history", () => {
     const review = {
       submission_id: "s1",
       title: "Song",
-      metadata: { artists: ["Artist"] },
+      metadata: {
+        artists: ["Artist"],
+        album: "Album",
+        disc_number: 1,
+        track_number: 19,
+      },
       candidates: [
         {
           id: "mbid",
@@ -1264,6 +1269,10 @@ describe("reviews and history", () => {
     await flushPromises();
     expect(wrapper.text()).toContain("01:01:01");
     expect(wrapper.text()).toContain("Earliest known official album");
+    expect(wrapper.text()).toContain("Submitted position on Album");
+    expect(wrapper.text()).toContain("disc 1");
+    expect(wrapper.text()).toContain("track 19");
+    expect(wrapper.text()).toContain("Numbering can differ between sources.");
     await wrapper.get('[aria-label="Copy title and artist"]').trigger("click");
     await flushPromises();
     const input = wrapper.get('[aria-label="Title and artist to copy"]')
@@ -1297,7 +1306,28 @@ describe("reviews and history", () => {
     const wrapper = mount(Reviews);
     await flushPromises();
     expect(wrapper.text()).not.toContain("Show album credits");
+    expect(wrapper.text()).not.toContain("Submitted position");
     expect(wrapper.find('input[type="radio"]').exists()).toBe(true);
+    wrapper.unmount();
+  });
+
+  it("shows a track number without inventing a disc number", async () => {
+    vi.mocked(globalThis.fetch).mockResolvedValue(
+      response({
+        items: [
+          {
+            submission_id: "s1",
+            metadata: { track_number: 4 },
+            candidates: [{ id: "mbid" }],
+          },
+        ],
+        has_more: false,
+      }) as Response,
+    );
+    const wrapper = mount(Reviews);
+    await flushPromises();
+    expect(wrapper.text()).toContain("track 4");
+    expect(wrapper.text()).not.toContain("disc 1");
     wrapper.unmount();
   });
 
