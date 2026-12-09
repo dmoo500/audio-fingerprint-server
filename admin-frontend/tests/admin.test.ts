@@ -1213,17 +1213,25 @@ describe("reviews and history", () => {
       candidates: [{ id: "mbid" }],
     };
     fetch
-      .mockResolvedValueOnce(response({ items: [review], has_more: false }) as Response)
-      .mockResolvedValueOnce(response({ detail: "Review no longer pending" }, 400) as Response)
+      .mockResolvedValueOnce(
+        response({ items: [review], has_more: false }) as Response,
+      )
+      .mockResolvedValueOnce(
+        response({ detail: "Review no longer pending" }, 400) as Response,
+      )
       .mockResolvedValueOnce(response({}) as Response)
-      .mockResolvedValueOnce(response({ items: [], has_more: false }) as Response);
+      .mockResolvedValueOnce(
+        response({ items: [], has_more: false }) as Response,
+      );
     const wrapper = mount(Reviews);
     await flushPromises();
     const button = wrapper.get("button.danger");
     await button.trigger("click");
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(confirm).toHaveBeenCalledWith(
-      expect.stringContaining("Permanently delete the submission for Song - Artist"),
+      expect.stringContaining(
+        "Permanently delete the submission for Song - Artist",
+      ),
     );
     await button.trigger("click");
     await flushPromises();
@@ -1236,7 +1244,9 @@ describe("reviews and history", () => {
       submission_id: "s1",
       confirmed: true,
     });
-    expect(wrapper.text()).toContain("No pending MusicBrainz candidate reviews.");
+    expect(wrapper.text()).toContain(
+      "No pending MusicBrainz candidate reviews.",
+    );
     expect(notify).toHaveBeenCalledWith("Submission deleted.");
     wrapper.unmount();
   });
@@ -1246,14 +1256,25 @@ describe("reviews and history", () => {
     vi.stubGlobal("confirm", vi.fn().mockReturnValue(true));
     const review = { submission_id: "s1", title: "Song", candidates: [] };
     fetch
-      .mockResolvedValueOnce(response({ items: [review], has_more: true }) as Response)
-      .mockResolvedValueOnce(response({ items: [review], has_more: false }) as Response)
+      .mockResolvedValueOnce(
+        response({ items: [review], has_more: true }) as Response,
+      )
+      .mockResolvedValueOnce(
+        response({ items: [review], has_more: false }) as Response,
+      )
       .mockResolvedValueOnce(response({}) as Response)
-      .mockResolvedValueOnce(response({ items: [], has_more: false }) as Response)
-      .mockResolvedValueOnce(response({ items: [review], has_more: false }) as Response);
+      .mockResolvedValueOnce(
+        response({ items: [], has_more: false }) as Response,
+      )
+      .mockResolvedValueOnce(
+        response({ items: [review], has_more: false }) as Response,
+      );
     const wrapper = mount(Reviews);
     await flushPromises();
-    await wrapper.findAll("button").find((button) => button.text() === "Next reviews")!.trigger("click");
+    await wrapper
+      .findAll("button")
+      .find((button) => button.text() === "Next reviews")!
+      .trigger("click");
     await flushPromises();
     await wrapper.get("button.danger").trigger("click");
     await flushPromises();
