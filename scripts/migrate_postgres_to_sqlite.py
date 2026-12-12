@@ -90,7 +90,7 @@ def validate_postgres(db: psycopg.Connection, schema: str) -> tuple[str, ...]:
             FORMAT_VERSION,
             POSTINGS_VERSION,
         )
-        for provenance in (8, 9, 10, 11, SQLITE_SCHEMA_VERSION)
+        for provenance in (8, 9, 10, 11, 12, SQLITE_SCHEMA_VERSION)
     }:
         raise ValueError(f"Unsupported PostgreSQL format/provenance: {versions}")
     expected = {name: set(spec["columns"]) for name, spec in TABLES.items()}

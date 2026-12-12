@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from test_metadata_gate import use_schema_twelve_landmark_layout
 from test_postgres_migration import migration as migration
 from test_postgres_migration import postgres as postgres
 from test_postgres_migration import source as source
@@ -76,6 +77,7 @@ def test_schema_eleven_import_preserves_provenance(
     source: Path, postgres, migration: dict, reverse: dict, tmp_path: Path
 ) -> None:
     with sqlite3.connect(source) as db:
+        use_schema_twelve_landmark_layout(db)
         db.execute("DROP TRIGGER submission_document_insert_guard")
         db.execute("DROP TRIGGER submission_document_update_guard")
         for column in ("document_compressed", "document_bytes", "document_chars"):

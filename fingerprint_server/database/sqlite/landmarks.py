@@ -14,7 +14,11 @@ CREATE TABLE landmark_postings (
     reference_id INTEGER NOT NULL REFERENCES reference_tracks(id),
     offset INTEGER NOT NULL, PRIMARY KEY(hash_id, reference_id, offset)
 ) WITHOUT ROWID;
-CREATE INDEX landmark_postings_reference ON landmark_postings(reference_id);
+CREATE TABLE landmark_reference_hashes (
+    reference_id INTEGER NOT NULL REFERENCES reference_tracks(id),
+    hash_id INTEGER NOT NULL REFERENCES landmark_hashes(id),
+    PRIMARY KEY(reference_id, hash_id)
+) WITHOUT ROWID;
 CREATE VIEW landmarks AS
     SELECT h.hash,p.reference_id,p.offset
     FROM landmark_hashes h CROSS JOIN landmark_postings p ON p.hash_id=h.id;
@@ -23,7 +27,7 @@ CREATE VIEW landmarks AS
 LOGGER = logging.getLogger(__name__)
 
 
-def validate_landmark_dictionary(db: sqlite3.Connection) -> None:
+def validate_landmark_dictionary(db: sqlite3.Connection, *, reverse_table: bool) -> None:
     """Reject an incomplete or unrecognized dictionary layout."""
     expected_columns = {
         "landmark_hashes": {"id": "INTEGER", "hash": "BLOB"},
@@ -33,6 +37,11 @@ def validate_landmark_dictionary(db: sqlite3.Connection) -> None:
             "offset": "INTEGER",
         },
     }
+    if reverse_table:
+        expected_columns["landmark_reference_hashes"] = {
+            "reference_id": "INTEGER",
+            "hash_id": "INTEGER",
+        }
     columns = {}
     for table, expected in expected_columns.items():
         rows = db.execute(f"PRAGMA table_info({table})").fetchall()
@@ -55,7 +64,7 @@ def validate_landmark_dictionary(db: sqlite3.Connection) -> None:
         == ["hash"]
         for index in db.execute("PRAGMA index_list(landmark_hashes)")
     )
-    reference_index = any(
+    reference_index = reverse_table or any(
         not index[4]
         and [
             row[0]
@@ -69,6 +78,19 @@ def validate_landmark_dictionary(db: sqlite3.Connection) -> None:
     foreign_keys = {
         (row[2], row[3], row[4]) for row in db.execute("PRAGMA foreign_key_list(landmark_postings)")
     }
+    if reverse_table and (
+        [columns["landmark_reference_hashes"][name][5] for name in ("reference_id", "hash_id")]
+        != [1, 2]
+        or {
+            (row[2], row[3], row[4])
+            for row in db.execute("PRAGMA foreign_key_list(landmark_reference_hashes)")
+        }
+        != {
+            ("landmark_hashes", "hash_id", "id"),
+            ("reference_tracks", "reference_id", "id"),
+        }
+    ):
+        raise RuntimeError("Incomplete fingerprint landmark indexes or foreign keys")
     if (
         not unique_hash
         or not reference_index
@@ -88,6 +110,61 @@ def validate_landmark_dictionary(db: sqlite3.Connection) -> None:
         "offset",
     }:
         raise RuntimeError("Unrecognized fingerprint landmark view; refusing to migrate")
+
+
+def migrate_binary_landmarks(db: sqlite3.Connection) -> None:
+    """Convert legacy textual landmark hashes in the caller's transaction."""
+    if (
+        db.execute(
+            "SELECT 1 FROM landmarks WHERE typeof(hash)!='text' OR length(hash)!=20 "
+            "OR hash GLOB '*[^0-9a-f]*' LIMIT 1"
+        ).fetchone()
+        is not None
+    ):
+        raise RuntimeError("Invalid stored landmark hash; refusing to upgrade")
+    db.execute(
+        "CREATE TABLE reference_tracks_new ("
+        "id INTEGER PRIMARY KEY, reference_key TEXT NOT NULL UNIQUE, metadata TEXT NOT NULL, "
+        "created_at REAL NOT NULL, publication_ready INTEGER NOT NULL DEFAULT 0)"
+    )
+    db.execute(
+        "INSERT INTO reference_tracks_new(reference_key,metadata,created_at,publication_ready) "
+        "SELECT id,metadata,created_at,publication_ready FROM reference_tracks ORDER BY id"
+    )
+    db.execute(
+        "CREATE TABLE landmarks_new ("
+        "hash BLOB NOT NULL CHECK(typeof(hash)='blob' AND length(hash)=10), "
+        "reference_id INTEGER NOT NULL REFERENCES reference_tracks_new(id), "
+        "offset INTEGER NOT NULL, PRIMARY KEY(hash,reference_id,offset)) WITHOUT ROWID"
+    )
+    db.create_function("fingerprint_hash_bytes", 1, _hash_bytes, deterministic=True)
+    try:
+        db.execute(
+            "INSERT INTO landmarks_new(hash,reference_id,offset) "
+            "SELECT fingerprint_hash_bytes(l.hash),t.id,l.offset FROM landmarks l "
+            "JOIN reference_tracks_new t ON t.reference_key=l.reference_id"
+        )
+    finally:
+        db.create_function("fingerprint_hash_bytes", 1, None)
+    if (
+        db.execute("SELECT count(*) FROM landmarks").fetchone()[0]
+        != db.execute("SELECT count(*) FROM landmarks_new").fetchone()[0]
+    ):
+        raise RuntimeError("Landmark migration would lose rows; refusing to upgrade")
+    db.execute("DROP TABLE landmarks")
+    db.execute("DROP TABLE reference_tracks")
+    db.execute("ALTER TABLE reference_tracks_new RENAME TO reference_tracks")
+    db.execute("ALTER TABLE landmarks_new RENAME TO landmarks")
+    db.execute("CREATE INDEX references_ready ON reference_tracks(publication_ready,id)")
+
+
+def _hash_bytes(digest: str) -> bytes:
+    if not isinstance(digest, str) or len(digest) != 20:
+        raise ValueError("Invalid stored landmark hash")
+    result = bytes.fromhex(digest)
+    if len(result) != 10:
+        raise ValueError("Invalid stored landmark hash")
+    return result
 
 
 def migrate_landmark_dictionary(db: sqlite3.Connection) -> None:
@@ -125,6 +202,22 @@ def migrate_landmark_dictionary(db: sqlite3.Connection) -> None:
     )
 
 
+def migrate_reference_hashes(db: sqlite3.Connection) -> None:
+    """Replace the per-posting reverse index in the caller's transaction."""
+    LOGGER.info("Building the SQLite landmark reference/hash index")
+    db.execute(
+        "CREATE TABLE landmark_reference_hashes ("
+        "reference_id INTEGER NOT NULL REFERENCES reference_tracks(id),"
+        "hash_id INTEGER NOT NULL REFERENCES landmark_hashes(id),"
+        "PRIMARY KEY(reference_id,hash_id)) WITHOUT ROWID"
+    )
+    db.execute(
+        "INSERT INTO landmark_reference_hashes "
+        "SELECT DISTINCT reference_id,hash_id FROM landmark_postings"
+    )
+    db.execute("DROP INDEX landmark_postings_reference")
+
+
 def insert_landmarks(db: sqlite3.Connection, rows: Iterable[tuple[bytes, int, int]]) -> None:
     """Insert complete landmarks in the caller's transaction."""
     db.execute(
@@ -144,6 +237,13 @@ def insert_landmarks(db: sqlite3.Connection, rows: Iterable[tuple[bytes, int, in
             "SELECT h.id,l.reference_id,l.offset FROM incoming_landmarks l "
             "CROSS JOIN landmark_hashes h ON h.hash=l.hash"
         )
+        db.execute(
+            "INSERT INTO landmark_reference_hashes(reference_id,hash_id) "
+            "SELECT l.reference_id,h.id FROM "
+            "(SELECT DISTINCT hash,reference_id FROM incoming_landmarks) l "
+            "CROSS JOIN landmark_hashes h ON h.hash=l.hash WHERE true "
+            "ON CONFLICT(reference_id,hash_id) DO NOTHING"
+        )
     finally:
         db.execute("DROP TABLE incoming_landmarks")
 
@@ -153,13 +253,16 @@ def delete_reference_landmarks(db: sqlite3.Connection, reference_id: int) -> int
     db.execute("CREATE TEMP TABLE removed_hashes(id INTEGER PRIMARY KEY)")
     try:
         db.execute(
-            "INSERT INTO removed_hashes SELECT DISTINCT hash_id FROM landmark_postings "
+            "INSERT INTO removed_hashes SELECT hash_id FROM landmark_reference_hashes "
             "WHERE reference_id=?",
             (reference_id,),
         )
         count = db.execute(
-            "DELETE FROM landmark_postings WHERE reference_id=?", (reference_id,)
+            "DELETE FROM landmark_postings WHERE reference_id=? "
+            "AND hash_id IN (SELECT id FROM removed_hashes)",
+            (reference_id,),
         ).rowcount
+        db.execute("DELETE FROM landmark_reference_hashes WHERE reference_id=?", (reference_id,))
         db.execute(
             "DELETE FROM landmark_hashes WHERE id IN (SELECT id FROM removed_hashes) "
             "AND NOT EXISTS (SELECT 1 FROM landmark_postings p WHERE p.hash_id=landmark_hashes.id)"

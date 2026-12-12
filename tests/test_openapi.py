@@ -25,7 +25,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def test_published_schema_matches_generated_contract() -> None:
     schema = build_schema()
     assert json.loads((ROOT / "openapi.json").read_text()) == schema
-    assert len(schema["paths"]) == 10
+    assert len(schema["paths"]) == 11
     assert schema["paths"]["/api/v1/dejavu/artwork/{reference}"]["get"]["security"] == [
         {"PersonalKey": [], "ApplicationKey": []}
     ]

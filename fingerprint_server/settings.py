@@ -41,6 +41,7 @@ class Settings(BaseSettings):
     )
     minimum_matches: int = Field(default=30, ge=10)
     minimum_fraction: float = Field(default=0.02, gt=0, le=1)
+    experimental_short_recognition: bool = False
 
     @field_validator("theaudiodb_api_key", mode="before")
     @classmethod

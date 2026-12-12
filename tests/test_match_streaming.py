@@ -1,12 +1,16 @@
 """Verify bounded streaming recognition preserves complete ranking semantics."""
 
 import random
+import sqlite3
 from collections import defaultdict
+from pathlib import Path
 
 import pytest
+from test_metadata_gate import metadata
 
 from fingerprint_server.database import logic
 from fingerprint_server.database.logic import QueryTooBroadError, rank_matches
+from fingerprint_server.database.sqlite import Store
 
 
 def test_streaming_matches_original_ranking_for_shuffled_repeated_evidence() -> None:
@@ -91,3 +95,50 @@ def test_streaming_keeps_evidence_beyond_former_limit() -> None:
     result = rank_matches(query, rows(), lambda reference: '{"title":"' + reference + '"}')
     assert [item["reference_id"] for item in result] == ["first", "second"]
     assert [item["matched_landmarks"] for item in result] == [50, 50]
+
+
+def test_match_uses_one_snapshot_for_publication_and_metadata(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Concurrent updates cannot mix reference eligibility, postings, and metadata."""
+    store = Store(tmp_path / "snapshot.db")
+    store.initialize()
+    store.submit("first", "{}", 10)
+    store.finish("first", "first", metadata(), [("0" * 20, 1)])
+    store.submit("second", "{}", 10)
+    store.finish("second", "second", metadata(), [("0" * 20, 1)])
+    with store.connect() as db:
+        db.execute("UPDATE reference_tracks SET publication_ready=0 WHERE reference_key='second'")
+
+    def update_during_match(query, rows, read_metadata):
+        with sqlite3.connect(store.path) as writer:
+            writer.execute(
+                "UPDATE reference_tracks SET publication_ready=0,metadata=? "
+                "WHERE reference_key='first'",
+                ('{"title":"changed"}',),
+            )
+            writer.execute(
+                "UPDATE reference_tracks SET publication_ready=1 WHERE reference_key='second'"
+            )
+        return rank_matches(query, rows, read_metadata)
+
+    monkeypatch.setattr("fingerprint_server.database.sqlite.rank_matches", update_during_match)
+    result = store.match([("0" * 20, 1)])
+    assert [item["reference_id"] for item in result] == ["first"]
+    assert result[0]["metadata"] == metadata()
+
+
+def test_unpublished_postings_do_not_consume_candidate_budget(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Apply the matching limit after excluding unpublished references."""
+    store = Store(tmp_path / "unpublished.db")
+    store.initialize()
+    for name in ("first", "second"):
+        store.submit(name, "{}", 10)
+        store.finish(name, name, metadata(), [("0" * 20, offset) for offset in range(2)])
+    with store.connect() as db:
+        db.execute("UPDATE reference_tracks SET publication_ready=0 WHERE reference_key='first'")
+    monkeypatch.setattr(logic, "MAX_MATCH_CANDIDATES", 2)
+
+    assert [row["reference_id"] for row in store.match([("0" * 20, 0)])] == ["second"]

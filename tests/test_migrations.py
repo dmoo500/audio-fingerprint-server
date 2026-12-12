@@ -8,10 +8,20 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
-from test_metadata_gate import LEGACY_SCHEMA, legacy_store, metadata, use_legacy_landmark_layout
+from test_metadata_gate import (
+    LEGACY_SCHEMA,
+    legacy_store,
+    metadata,
+    use_legacy_landmark_layout,
+    use_schema_twelve_landmark_layout,
+)
 
 from fingerprint_server.database.logic import MAX_MATCH_CANDIDATES
 from fingerprint_server.database.sqlite import MATCH_QUERY, QueryTooBroadError, Store
+from fingerprint_server.database.sqlite.landmarks import (
+    delete_reference_landmarks,
+    insert_landmarks,
+)
 from fingerprint_server.database.sqlite.migrations import (
     DB_SCHEMA_VERSION,
     _migrate_binary_landmarks,
@@ -53,9 +63,11 @@ def test_schema_seven_upgrade_creates_reference_index_and_backup(tmp_path: Path)
     with store.connect() as db:
         assert db.execute("PRAGMA user_version").fetchone()[0] == DB_SCHEMA_VERSION
         plan = db.execute(
-            "EXPLAIN QUERY PLAN DELETE FROM landmark_postings WHERE reference_id=?", (1,)
-        ).fetchone()
-        assert "landmark_postings_reference" in plan[3]
+            "EXPLAIN QUERY PLAN DELETE FROM landmark_postings WHERE reference_id=? "
+            "AND hash_id IN (SELECT hash_id FROM landmark_reference_hashes WHERE reference_id=?)",
+            (1, 1),
+        ).fetchall()
+        assert any("PRIMARY KEY" in row[3] for row in plan)
     backups = list(tmp_path.glob("*.pre-v7-*.bak"))
     assert len(backups) == 1
     assert snapshot(backups[0]) == before
@@ -294,11 +306,87 @@ def test_dictionary_migration_rolls_back_and_can_retry(tmp_path: Path) -> None:
     assert store.match([("0" * 20, 1)])[0]["reference_id"] == "first"
 
 
+def test_schema_twelve_reverse_index_upgrade_preserves_and_deletes_landmarks(
+    tmp_path: Path,
+) -> None:
+    store = Store(tmp_path / "schema-twelve.db")
+    store.initialize()
+    for name in ("first", "second"):
+        store.submit(name, "{}", 10)
+        store.finish(name, name, metadata(), [("0" * 20, 1), ("0" * 20, 3), ("f" * 20, 5)])
+    with store.connect() as db:
+        before = [tuple(row) for row in db.execute("SELECT * FROM landmarks ORDER BY 1,2,3")]
+        use_schema_twelve_landmark_layout(db)
+        db.execute("PRAGMA user_version=12")
+    store.initialize()
+    with store.connect() as db:
+        assert db.execute("PRAGMA user_version").fetchone()[0] == DB_SCHEMA_VERSION
+        assert [
+            tuple(row) for row in db.execute("SELECT * FROM landmarks ORDER BY 1,2,3")
+        ] == before
+        assert db.execute("SELECT count(*) FROM landmark_reference_hashes").fetchone()[0] == 4
+        first = db.execute(
+            "SELECT id FROM reference_tracks WHERE reference_key='first'"
+        ).fetchone()[0]
+        assert delete_reference_landmarks(db, first) == 3
+        assert db.execute("SELECT count(*) FROM landmark_postings").fetchone()[0] == 3
+        assert db.execute("SELECT count(*) FROM landmark_hashes").fetchone()[0] == 2
+        assert db.execute("SELECT count(*) FROM landmark_reference_hashes").fetchone()[0] == 2
+        assert db.execute("PRAGMA foreign_key_check").fetchall() == []
+    assert len(list(tmp_path.glob("*.pre-v12-*.bak"))) == 1
+
+
+def test_schema_twelve_reverse_index_failure_rolls_back(tmp_path: Path) -> None:
+    from fingerprint_server.database.sqlite.migrations import migrate_reference_hashes
+
+    store = Store(tmp_path / "interrupted.db")
+    store.initialize()
+    store.submit("first", "{}", 10)
+    store.finish("first", "first", metadata(), [("0" * 20, 1)])
+    with store.connect() as db:
+        use_schema_twelve_landmark_layout(db)
+        db.execute("PRAGMA user_version=12")
+    before = snapshot(store.path)
+
+    def interrupt(db: sqlite3.Connection) -> None:
+        migrate_reference_hashes(db)
+        raise RuntimeError("interrupted reverse index migration")
+
+    with (
+        patch(
+            "fingerprint_server.database.sqlite.migrations.migrate_reference_hashes",
+            side_effect=interrupt,
+        ),
+        pytest.raises(RuntimeError, match="interrupted reverse index migration"),
+    ):
+        store.initialize()
+    assert snapshot(store.path) == before
+    with store.connect() as db:
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 12
+    store.initialize()
+    assert store.match([("0" * 20, 1)])[0]["reference_id"] == "first"
+
+
+def test_reference_hashes_cover_insert_batches(tmp_path: Path) -> None:
+    store = Store(tmp_path / "batches.db")
+    store.initialize()
+    store.submit("first", "{}", 10)
+    store.finish("first", "first", metadata(), [("0" * 20, 1)])
+    with store.connect() as db:
+        reference = db.execute("SELECT id FROM reference_tracks").fetchone()[0]
+        insert_landmarks(db, [(bytes(10), reference, 3)])
+        assert db.execute("SELECT count(*) FROM landmark_postings").fetchone()[0] == 2
+        assert db.execute("SELECT count(*) FROM landmark_reference_hashes").fetchone()[0] == 1
+        assert db.execute("PRAGMA foreign_key_check").fetchall() == []
+
+
 def test_missing_dictionary_reference_index_is_rejected(tmp_path: Path) -> None:
     store = Store(tmp_path / "incomplete.db")
     store.initialize()
     with store.connect() as db:
+        use_schema_twelve_landmark_layout(db)
         db.execute("DROP INDEX landmark_postings_reference")
+        db.execute("PRAGMA user_version=12")
     with pytest.raises(RuntimeError, match="landmark indexes"):
         store.initialize()
 

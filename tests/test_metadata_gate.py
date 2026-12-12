@@ -59,6 +59,7 @@ def use_legacy_landmark_layout(db: sqlite3.Connection) -> None:
             db.execute(f"ALTER TABLE submissions DROP COLUMN {column}")
     db.execute("CREATE TEMP TABLE saved_landmarks AS SELECT * FROM landmarks")
     db.execute("DROP VIEW landmarks")
+    db.execute("DROP TABLE IF EXISTS landmark_reference_hashes")
     db.execute("DROP TABLE landmark_postings")
     db.execute("DROP TABLE landmark_hashes")
     for statement in LEGACY_LANDMARK_SCHEMA.split(";"):
@@ -66,6 +67,12 @@ def use_legacy_landmark_layout(db: sqlite3.Connection) -> None:
             db.execute(statement)
     db.execute("INSERT INTO landmarks SELECT * FROM saved_landmarks")
     db.execute("DROP TABLE saved_landmarks")
+
+
+def use_schema_twelve_landmark_layout(db: sqlite3.Connection) -> None:
+    """Recreate the schema-11/12 reference index in a test fixture."""
+    db.execute("DROP TABLE landmark_reference_hashes")
+    db.execute("CREATE INDEX landmark_postings_reference ON landmark_postings(reference_id)")
 
 
 def metadata() -> dict[str, Any]:

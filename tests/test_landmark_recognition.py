@@ -14,6 +14,7 @@ from fingerprint_server.database.sqlite import QueryTooBroadError
 
 PATH = "/api/v1/dejavu/recognize/landmarks"
 HEADERS = {"X-API-Key": READ, "Content-Type": "application/json"}
+CAPABILITIES = "/api/v1/dejavu/recognize/capabilities"
 
 
 def query() -> dict:
@@ -121,6 +122,83 @@ async def test_candidate_limit_is_error_not_no_match(client, monkeypatch) -> Non
     monkeypatch.setattr(application[STORE], "match", too_broad)
     response = await connection.post(PATH, headers=HEADERS, json=query())
     assert response.status_code == 503
+
+
+async def test_short_recognition_is_opt_in_and_discoverable_with_read_key(
+    tmp_path: Path,
+) -> None:
+    for enabled in (False, True):
+        application = create_app(
+            settings(tmp_path / str(enabled), experimental_short_recognition=enabled)
+        )
+        async with AsyncClient(application) as connection:
+            response = await connection.get(CAPABILITIES, headers={"X-API-Key": READ})
+            assert response.status_code == 200
+            assert response.json() == {"recognition_landmarks_version": 2 if enabled else 1}
+            response = await connection.get(CAPABILITIES, headers={"X-API-Key": UPLOAD})
+            assert response.status_code == 401
+            payload = query() | {"version": 2, "sample_count": SAMPLE_RATE, "fingerprints": []}
+            response = await connection.post(PATH, headers=HEADERS, json=payload)
+            assert response.status_code == (200 if enabled else 422)
+            payload["version"] = 1
+            assert (await connection.post(PATH, headers=HEADERS, json=payload)).status_code == 422
+
+
+async def test_short_query_preserves_vote_and_span_guards(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    application = create_app(settings(tmp_path, experimental_short_recognition=True))
+    candidate = {
+        "matched_landmarks": 30,
+        "match_fraction": 0.1,
+        "matched_span_seconds": 0.6,
+        "offset_seconds": 1,
+        "metadata": {"title": "Synthetic", "artists": ["Artist"]},
+        "reference_id": "reference",
+    }
+    async with AsyncClient(application) as connection:
+        monkeypatch.setattr(application[STORE], "match", lambda _: [candidate])
+        payload = query() | {
+            "version": 2,
+            "sample_count": SAMPLE_RATE,
+            "fingerprints": [["0" * 20, 0]],
+        }
+        assert (await connection.post(PATH, headers=HEADERS, json=payload)).json()["status"] == (
+            "matched"
+        )
+        candidate["matched_landmarks"] = 29
+        assert (await connection.post(PATH, headers=HEADERS, json=payload)).json()["status"] == (
+            "no_match"
+        )
+        candidate["matched_landmarks"] = 30
+        candidate["matched_span_seconds"] = 0.49
+        assert (await connection.post(PATH, headers=HEADERS, json=payload)).json()["status"] == (
+            "no_match"
+        )
+        candidate["matched_span_seconds"] = 0.6
+        payload["sample_count"] = 2 * SAMPLE_RATE
+        assert (await connection.post(PATH, headers=HEADERS, json=payload)).json()["status"] == (
+            "no_match"
+        )
+
+
+@pytest.mark.parametrize("seconds", [1, 2, 3])
+async def test_short_queries_recognize_extracted_fixture(tmp_path: Path, seconds: int) -> None:
+    """Run real extraction and lookup without retaining capture audio."""
+    application = create_app(settings(tmp_path, experimental_short_recognition=True))
+    samples = audio()
+    async with AsyncClient(application) as connection:
+        await submit(connection, document(samples))
+        capture = samples[: seconds * SAMPLE_RATE]
+        payload = query() | {
+            "version": 2,
+            "sample_count": len(capture),
+            "fingerprints": [list(pair) for pair in fingerprint(capture)],
+        }
+        response = await connection.post(PATH, headers=HEADERS, json=payload)
+        assert response.status_code == 200
+        assert response.json()["status"] == "matched"
+        assert response.json()["match"]["metadata"]["title"] == "Synthetic reference"
 
 
 async def test_query_schema_rejects_encoded_documents(client) -> None:

@@ -289,11 +289,17 @@ onMounted(() => {
           >
         </label>
         <details v-if="candidate.albums?.length">
-          <summary>Show album credits</summary>
+          <summary>
+            Show album credits ({{
+              Array.isArray(candidate.albums) ? candidate.albums.length : 1
+            }})
+          </summary>
           {{ text(candidate.albums) }}
         </details>
         <details v-if="candidate.other_releases?.length">
-          <summary>Show other releases</summary>
+          <summary>
+            Show other releases ({{ candidate.other_releases.length }})
+          </summary>
           <ul>
             <li
               v-for="release in candidate.other_releases"

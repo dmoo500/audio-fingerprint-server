@@ -50,6 +50,10 @@ class Capabilities(BaseModel):
     recognition_landmarks_version: Literal[1] | None = None
 
 
+class RecognitionCapabilities(BaseModel):
+    recognition_landmarks_version: Literal[1, 2]
+
+
 class ReferenceCounts(BaseModel):
     total: int = Field(description="Searchable acoustic references, including retained variants.")
     partial: int = Field(description="Searchable references with incomplete acoustic coverage.")
@@ -256,6 +260,13 @@ def build_schema(gateway: bool = True) -> dict[str, Any]:
             "Submission Status",
         ),
         "/api/v1/dejavu/recognize": ("post", Recognition, "recognizePcm", "read", "Recognize"),
+        "/api/v1/dejavu/recognize/capabilities": (
+            "get",
+            RecognitionCapabilities,
+            "getRecognitionCapabilities",
+            "read",
+            "Recognition Capabilities",
+        ),
         "/api/v1/dejavu/recognize/landmarks": (
             "post",
             Recognition,
@@ -315,11 +326,13 @@ def build_schema(gateway: bool = True) -> dict[str, Any]:
                 "content": {"application/json": {"schema": register(LandmarkQuery)}},
             }
             operation["description"] += (
-                "Transient precomputed landmarks for a 3–15 second capture normalized to "
-                "44,100 Hz mono. Offsets are relative to the capture, in 2,048-sample hops. "
+                "Transient precomputed landmarks normalized to 44,100 Hz mono. Version 1 "
+                "requires 3–15 seconds; opt-in experimental version 2 permits 1–15 seconds "
+                "when enabled. Offsets are relative to the capture, in 2,048-sample hops. "
                 "At most 10,000 distinct pairs and 512,000 request bytes. "
                 "Shares the PCM endpoint's backend request budget, concurrency slots and "
-                "acceptance rules. Does not store or publish submitted landmarks."
+                "acceptance rules except for the experimental short-capture span. "
+                "Does not store or publish submitted landmarks."
             )
         if method == "post":
             codes.extend([408, 413, 415, 422])

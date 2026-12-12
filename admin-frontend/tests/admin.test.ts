@@ -1461,7 +1461,9 @@ describe("reviews and history", () => {
           {
             submission_id: "s1",
             title: "Song",
-            candidates: [{ id: "mbid", title: "Song", albums: [] }],
+            candidates: [
+              { id: "mbid", title: "Song", albums: [], other_releases: [] },
+            ],
           },
         ],
         has_more: false,
@@ -1470,6 +1472,7 @@ describe("reviews and history", () => {
     const wrapper = mount(Reviews);
     await flushPromises();
     expect(wrapper.text()).not.toContain("Show album credits");
+    expect(wrapper.text()).not.toContain("Show other releases");
     expect(wrapper.text()).not.toContain("Submitted position");
     expect(wrapper.find('input[type="radio"]').exists()).toBe(true);
     wrapper.unmount();
@@ -1504,13 +1507,14 @@ describe("reviews and history", () => {
             candidates: [
               {
                 id: "mbid",
-                albums: ["Studio"],
+                albums: ["Studio", "Another album"],
                 other_releases: [
                   { title: "Single title", type: "single" },
                   { title: "Sampler", type: "compilation" },
                   { title: "Unden!able", type: "unknown" },
                 ],
               },
+              { id: "legacy", albums: "Legacy album" },
             ],
           },
         ],
@@ -1519,8 +1523,13 @@ describe("reviews and history", () => {
     );
     const wrapper = mount(Reviews);
     await flushPromises();
-    expect(wrapper.text()).toContain("Show album credits");
-    expect(wrapper.text()).toContain("Show other releases");
+    expect(wrapper.findAll("summary").map((summary) => summary.text())).toEqual(
+      [
+        "Show album credits (2)",
+        "Show other releases (3)",
+        "Show album credits (1)",
+      ],
+    );
     expect(wrapper.text()).toContain("Single title — single");
     expect(wrapper.text()).toContain("Sampler — compilation");
     expect(wrapper.text()).toContain("Unden!able — type unknown");

@@ -17,7 +17,11 @@ from fingerprint_server.database.codes import SubmissionState
 from fingerprint_server.database.sqlite.documents import DOCUMENT_GUARDS, validate_document_columns
 from fingerprint_server.database.sqlite.landmarks import (
     LANDMARK_SCHEMA,
+    migrate_reference_hashes,
     validate_landmark_dictionary,
+)
+from fingerprint_server.database.sqlite.landmarks import (
+    migrate_binary_landmarks as _migrate_binary_landmarks,
 )
 from fingerprint_server.database.sqlite.landmarks import (
     migrate_landmark_dictionary as _migrate_landmark_dictionary,
@@ -28,7 +32,7 @@ from fingerprint_server.schemas import decode_submission, metadata_complete
 from fingerprint_server.settings import MUSICBRAINZ_CACHE_TTL_DAYS
 
 LOGGER = logging.getLogger(__name__)
-DB_SCHEMA_VERSION = 12
+DB_SCHEMA_VERSION = 13
 MUSICBRAINZ_VERIFICATION_VERSION = 1
 
 SCHEMA = f"""
@@ -169,6 +173,9 @@ def initialize_database(db: sqlite3.Connection, path: Path, *, create_backup: bo
                 db.execute("ALTER TABLE submissions ADD COLUMN document_bytes INTEGER")
                 db.execute("ALTER TABLE submissions ADD COLUMN document_chars INTEGER")
                 db.execute("PRAGMA user_version=12")
+            if version < 13:
+                migrate_reference_hashes(db)
+                db.execute("PRAGMA user_version=13")
         if empty or version < 12:
             for statement in DOCUMENT_GUARDS:
                 db.execute(statement)
@@ -219,6 +226,8 @@ def _validate_schema(db: sqlite3.Connection, version: int) -> bool:
     if version >= 11:
         expected_tables.remove("landmarks")
         expected_tables.update({"landmark_hashes", "landmark_postings"})
+    if version >= 13:
+        expected_tables.add("landmark_reference_hashes")
     if "artwork_requests" in tables:
         expected_tables.add("artwork_requests")
     expected_tables.update(
@@ -318,7 +327,7 @@ def _validate_schema(db: sqlite3.Connection, version: int) -> bool:
         row[1]: row[2].upper() for row in db.execute("PRAGMA table_info(reference_tracks)")
     }
     if version >= 11:
-        validate_landmark_dictionary(db)
+        validate_landmark_dictionary(db, reverse_table=version >= 13)
         landmark_columns = {"hash": "BLOB", "reference_id": "INTEGER"}
     else:
         landmark_columns = {
@@ -426,60 +435,6 @@ def _migrate_publication_gate(db: sqlite3.Connection) -> None:
         "WHERE state='processed' AND reference_id IN "
         "(SELECT id FROM reference_tracks WHERE publication_ready=0)"
     )
-
-
-def _migrate_binary_landmarks(db: sqlite3.Connection) -> None:
-    if (
-        db.execute(
-            "SELECT 1 FROM landmarks WHERE typeof(hash)!='text' OR length(hash)!=20 "
-            "OR hash GLOB '*[^0-9a-f]*' LIMIT 1"
-        ).fetchone()
-        is not None
-    ):
-        raise RuntimeError("Invalid stored landmark hash; refusing to upgrade")
-    db.execute(
-        "CREATE TABLE reference_tracks_new ("
-        "id INTEGER PRIMARY KEY, reference_key TEXT NOT NULL UNIQUE, metadata TEXT NOT NULL, "
-        "created_at REAL NOT NULL, publication_ready INTEGER NOT NULL DEFAULT 0)"
-    )
-    db.execute(
-        "INSERT INTO reference_tracks_new(reference_key,metadata,created_at,publication_ready) "
-        "SELECT id,metadata,created_at,publication_ready FROM reference_tracks ORDER BY id"
-    )
-    db.execute(
-        "CREATE TABLE landmarks_new ("
-        "hash BLOB NOT NULL CHECK(typeof(hash)='blob' AND length(hash)=10), "
-        "reference_id INTEGER NOT NULL REFERENCES reference_tracks_new(id), "
-        "offset INTEGER NOT NULL, PRIMARY KEY(hash,reference_id,offset)) WITHOUT ROWID"
-    )
-    db.create_function("fingerprint_hash_bytes", 1, _hash_bytes, deterministic=True)
-    try:
-        db.execute(
-            "INSERT INTO landmarks_new(hash,reference_id,offset) "
-            "SELECT fingerprint_hash_bytes(l.hash),t.id,l.offset FROM landmarks l "
-            "JOIN reference_tracks_new t ON t.reference_key=l.reference_id"
-        )
-    finally:
-        db.create_function("fingerprint_hash_bytes", 1, None)
-    if (
-        db.execute("SELECT count(*) FROM landmarks").fetchone()[0]
-        != db.execute("SELECT count(*) FROM landmarks_new").fetchone()[0]
-    ):
-        raise RuntimeError("Landmark migration would lose rows; refusing to upgrade")
-    db.execute("DROP TABLE landmarks")
-    db.execute("DROP TABLE reference_tracks")
-    db.execute("ALTER TABLE reference_tracks_new RENAME TO reference_tracks")
-    db.execute("ALTER TABLE landmarks_new RENAME TO landmarks")
-    db.execute("CREATE INDEX references_ready ON reference_tracks(publication_ready,id)")
-
-
-def _hash_bytes(digest: str) -> bytes:
-    if not isinstance(digest, str) or len(digest) != 20:
-        raise ValueError("Invalid stored landmark hash")
-    result = bytes.fromhex(digest)
-    if len(result) != 10:
-        raise ValueError("Invalid stored landmark hash")
-    return result
 
 
 def _migrate_compact_documents(db: sqlite3.Connection) -> None:

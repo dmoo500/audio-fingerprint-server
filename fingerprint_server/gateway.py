@@ -95,6 +95,7 @@ def configure(client: httpx.Client, settings: Settings) -> None:
         ("capabilities", "/api/v1/dejavu/capabilities", "GET", "upload", 60),
         ("availability", "/api/v1/dejavu/availability", "POST", "upload", 60),
         ("recognize", "/api/v1/dejavu/recognize", "POST", "read", 30),
+        ("recognize-capabilities", "/api/v1/dejavu/recognize/capabilities", "GET", "read", 60),
         ("recognize-landmarks", "/api/v1/dejavu/recognize/landmarks", "POST", "read", 30),
         ("statistics", "/api/v1/dejavu/statistics", "GET", "read", 30),
         ("statistics-recordings", "/api/v1/dejavu/statistics/recordings", "GET", "read", 30),

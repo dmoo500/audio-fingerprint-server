@@ -19,17 +19,16 @@ from fingerprint_server.database.codes import (
     SubmissionState,
     decode_submission_state,
 )
+from fingerprint_server.database.logic import QueryTooBroadError as QueryTooBroadError
 from fingerprint_server.database.logic import (
-    MAX_MATCH_CANDIDATES,
+    can_add_recording_mbid as can_add_recording_mbid,
+)
+from fingerprint_server.database.logic import (
     coverage_statistics,
     full_coverage,
     has_identifier,
     rank_matches,
     resolve_availability,
-)
-from fingerprint_server.database.logic import QueryTooBroadError as QueryTooBroadError
-from fingerprint_server.database.logic import (
-    can_add_recording_mbid as can_add_recording_mbid,
 )
 from fingerprint_server.database.logic import (
     initial_submission_state as initial_submission_state,
@@ -56,13 +55,10 @@ from fingerprint_server.settings import (
     MUSICBRAINZ_CACHE_TTL_DAYS,
 )
 
-MATCH_QUERY = f"""
-    SELECT t.reference_key AS reference_id,t.recording_key,
-        p.offset-q.offset AS delta,q.idx,q.offset
+MATCH_QUERY = """
+    SELECT p.reference_id,p.offset-q.offset AS delta,q.idx,q.offset
     FROM query q CROSS JOIN landmark_hashes h ON h.hash=q.hash
     CROSS JOIN landmark_postings p ON p.hash_id=h.id
-    JOIN reference_tracks t ON t.id=p.reference_id
-    WHERE t.publication_ready=1 LIMIT {MAX_MATCH_CANDIDATES + 1}
 """
 
 LOGGER = logging.getLogger(__name__)
@@ -335,6 +331,7 @@ class Store(StoreQueueMixin):
     def match(self, query: list[tuple[str, int]]) -> list[dict[str, Any]]:
         """Rank offset-consistent matches, with distinct query pairs and bounded work."""
         with self.connect() as db:
+            db.execute("BEGIN")
             db.execute("CREATE TEMP TABLE query(hash BLOB, offset INTEGER, idx INTEGER)")
             db.executemany(
                 "INSERT INTO query VALUES(?,?,?)",
@@ -343,8 +340,26 @@ class Store(StoreQueueMixin):
                     for index, (digest, offset) in enumerate(query)
                 ),
             )
+            references = {
+                row["id"]: (row["reference_key"], row["recording_key"])
+                for row in db.execute(
+                    "SELECT id,reference_key,recording_key FROM reference_tracks "
+                    "WHERE publication_ready=1"
+                )
+            }
             # Keep the small query outermost instead of scanning the whole landmark collection.
             rows = db.execute(MATCH_QUERY)
+
+            def published_rows() -> Iterator[dict[str, Any]]:
+                for row in rows:
+                    if reference := references.get(row["reference_id"]):
+                        yield {
+                            "reference_id": reference[0],
+                            "recording_key": reference[1],
+                            "delta": row["delta"],
+                            "idx": row["idx"],
+                            "offset": row["offset"],
+                        }
 
             def read_metadata(reference_id: str) -> str:
                 return str(
@@ -354,7 +369,7 @@ class Store(StoreQueueMixin):
                     ).fetchone()[0]
                 )
 
-            return rank_matches(query, (dict(row) for row in rows), read_metadata)
+            return rank_matches(query, published_rows(), read_metadata)
 
     @staticmethod
     def _full_coverage(document: str | None, metadata: str) -> bool:

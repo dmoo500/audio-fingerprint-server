@@ -12,7 +12,7 @@ PostgreSQL size includes every table, index, TOAST value and database catalog, b
 
 ## Offline migration
 
-An experimental SQLite-to-PostgreSQL importer is available for a **schema 11 or 12** SQLite database or backup. It takes a consistent SQLite backup (including committed WAL), validates SQLite integrity and foreign keys, and creates a new PostgreSQL schema in a single transaction. It restores compressed documents as full text, retains SQLite submission rowids as `queue_order`, copies all stored fields and verifies every metadata row plus a binary SHA-256 checksum and row count for all landmarks. It builds constraints and indexes, and sets identity sequences above the imported IDs. An error rolls back the new schema; an existing schema is never overwritten.
+An experimental SQLite-to-PostgreSQL importer is available for a **schema 11, 12 or 13** SQLite database or backup. It takes a consistent SQLite backup (including committed WAL), validates SQLite integrity and foreign keys, and creates a new PostgreSQL schema in a single transaction. It restores compressed documents as full text, retains SQLite submission rowids as `queue_order`, copies all stored fields and verifies every metadata row plus a binary SHA-256 checksum and row count for all landmarks. It builds constraints and indexes, and sets identity sequences above the imported IDs. An error rolls back the new schema; an existing schema is never overwritten.
 
 Connection settings are read from standard libpq environment variables, not command-line credentials. Use a securely managed `PGPASSFILE` for passwords and an authenticated encrypted PostgreSQL connection for remote databases. For example, with connection settings already configured:
 

@@ -98,16 +98,18 @@ class StrictModel(BaseModel):
 class LandmarkQuery(StrictModel):
     """Transient client-extracted landmarks relative to one normalized capture."""
 
-    version: Literal[1]
+    version: Literal[1, 2]
     format_id: Literal["ma-dejavu-landmarks-v1", "ma-dejavu-landmarks-v2"]
     sample_rate: Literal[44100]
     offset_unit: Literal["fft_hops"]
-    sample_count: int = Field(ge=3 * SAMPLE_RATE, le=15 * SAMPLE_RATE)
+    sample_count: int = Field(ge=SAMPLE_RATE, le=15 * SAMPLE_RATE)
     fingerprints: list[tuple[Digest, Offset]] = Field(max_length=10000)
 
     @model_validator(mode="after")
     def validate_capture(self) -> "LandmarkQuery":
         """Require distinct pairs whose anchor offsets belong to the capture."""
+        if self.version == 1 and self.sample_count < 3 * SAMPLE_RATE:
+            raise ValueError("Version 1 requires at least three seconds")
         if len(set(self.fingerprints)) != len(self.fingerprints):
             raise ValueError("Duplicate fingerprint/offset pairs")
         maximum = (self.sample_count - FFT_SIZE) // HOP_SIZE

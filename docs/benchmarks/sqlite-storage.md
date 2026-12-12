@@ -20,6 +20,10 @@ xychart-beta
 
 A separate 15-minute local query benchmark compared 48 real landmark windows against both complete layouts. Median SQLite candidate retrieval was 448 ms before and 424 ms after; all candidate rows matched. This measured retrieval and reading, not the whole recognition request, and the shared machine and OS cache affected timings. It is not a production latency or capacity guarantee.
 
+On a later 23 GiB offline backup, ten three-second windows were compared three times each using the old query and a reference map loaded within the same SQLite read snapshot. The median per-window time ratio was 0.718 (about 28% faster), including map loading and ranking; all rankings matched. Individual ratios ranged from 0.638 to 1.009. This excludes audio extraction, networking and query preparation, and the shared machine was also running a migration experiment.
+
+On a private copy of that backup, a schema-13 reverse-index prototype reduced occupied pages from 23.12 to 21.17 GiB (8.44%); foreign-key and SQLite quick checks passed. The file grew from 23.12 to 28.41 GiB during conversion, with 7.24 GiB reusable afterward; the WAL peaked at approximately 5.33 GiB. Without `VACUUM`, freed pages stay available for future writes rather than being returned to the operating system. Results and required space depend on the collection and are not a guarantee.
+
 | Measurement | Before | After | Interpretation |
 | --- | --: | --: | --- |
 | Generated v2 migration fixture, 71,954 landmarks: active SQLite pages | 16.23 MiB | 3.54 MiB | About 78% less active space for this fixture |

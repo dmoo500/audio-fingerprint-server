@@ -361,6 +361,12 @@ def create_router() -> web.RouteTableDef:
             request[RECOGNITION_OUTCOME] = result["status"]
             return web.json_response(result)
 
+    @router.get("/api/v1/dejavu/recognize/capabilities", allow_head=False)
+    async def recognition_capabilities(request: web.Request) -> web.Response:
+        await authorize(request, "read")
+        version = 2 if request.app[SETTINGS].experimental_short_recognition else 1
+        return web.json_response({"recognition_landmarks_version": version})
+
     @router.post("/api/v1/dejavu/recognize/landmarks")
     async def recognize_landmarks(request: web.Request) -> web.Response:
         await authorize(request, "read")
@@ -372,7 +378,19 @@ def create_router() -> web.RouteTableDef:
                 query = LandmarkQuery.model_validate_json(raw)
             except (ValidationError, ValueError) as err:
                 raise HTTPError(422, "Invalid landmark query or capture coverage") from err
-            result = await match_query(request, query.fingerprints)
+            settings: Settings = request.app[SETTINGS]
+            if query.version == 2 and not settings.experimental_short_recognition:
+                raise HTTPError(422, "Experimental short recognition is disabled")
+            result = await match_query(
+                request,
+                query.fingerprints,
+                minimum_span_seconds=(
+                    0.5 if query.version == 2 and query.sample_count < 2 * SAMPLE_RATE else 1.0
+                ),
+                minimum_matches=(
+                    30 if query.version == 2 and query.sample_count < 3 * SAMPLE_RATE else 0
+                ),
+            )
             request[RECOGNITION_OUTCOME] = result["status"]
             return web.json_response(result)
 
@@ -381,6 +399,8 @@ def create_router() -> web.RouteTableDef:
         query: list[tuple[str, int]],
         *,
         include_candidates: bool = False,
+        minimum_span_seconds: float = 1.0,
+        minimum_matches: int = 0,
     ) -> dict[str, Any]:
         if not query:
             LOGGER.info("Recognition decision=no_match reason=no_landmarks")
@@ -414,9 +434,9 @@ def create_router() -> web.RouteTableDef:
 
         def eligible(candidate: dict[str, Any]) -> bool:
             return (
-                candidate["matched_landmarks"] >= settings.minimum_matches
+                candidate["matched_landmarks"] >= max(settings.minimum_matches, minimum_matches)
                 and candidate["match_fraction"] >= settings.minimum_fraction
-                and candidate["matched_span_seconds"] >= 1
+                and candidate["matched_span_seconds"] >= minimum_span_seconds
                 and candidate["offset_seconds"] >= -0.1
             )
 

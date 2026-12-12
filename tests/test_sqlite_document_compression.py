@@ -157,11 +157,14 @@ def test_changed_projection_is_retained_and_logged(
 
 
 def test_schema_eleven_upgrade_keeps_documents_and_creates_backup(tmp_path: Path) -> None:
+    from test_metadata_gate import use_schema_twelve_landmark_layout
+
     store = Store(tmp_path / "store.db")
     store.initialize()
     raw = submission()
     store.submit("item", raw, 10)
     with store.connect() as db:
+        use_schema_twelve_landmark_layout(db)
         db.execute("DROP TRIGGER submission_document_insert_guard")
         db.execute("DROP TRIGGER submission_document_update_guard")
         for column in ("document_compressed", "document_bytes", "document_chars"):
@@ -173,7 +176,7 @@ def test_schema_eleven_upgrade_keeps_documents_and_creates_backup(tmp_path: Path
         assert db.execute("PRAGMA user_version").fetchone()[0] == 11
         assert db.execute("SELECT document FROM submissions").fetchone()[0] == raw
     with store.connect() as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 12
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 13
         row = db.execute("SELECT document,document_compressed FROM submissions").fetchone()
         assert row["document"] == raw and row["document_compressed"] is None
     assert store.compress_next_document(0) == 1

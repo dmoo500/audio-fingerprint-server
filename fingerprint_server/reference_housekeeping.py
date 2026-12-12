@@ -176,7 +176,12 @@ class ReferenceHousekeeping:
     def _points(self, db: Any, reference_id: int, deadline: float) -> set[Point]:
         args: tuple[int, ...]
         if isinstance(self.store, Store):
-            sql = "SELECT hash_id AS digest,offset FROM landmark_postings WHERE reference_id=?"
+            sql = (
+                "SELECT p.hash_id AS digest,p.offset FROM landmark_reference_hashes r "
+                "CROSS JOIN landmark_postings p "
+                "ON p.hash_id=r.hash_id AND p.reference_id=r.reference_id "
+                "WHERE r.reference_id=?"
+            )
             args = (reference_id,)
         else:
             from fingerprint_server.database.postgres.postings import POSTINGS_VERSION
