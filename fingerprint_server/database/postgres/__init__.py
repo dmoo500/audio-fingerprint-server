@@ -42,6 +42,7 @@ from fingerprint_server.database.postgres.queue import PostgresStoreQueueMixin
 from fingerprint_server.database.postgres.schema import (
     FORMAT_VERSION,
     LEGACY_FORMAT_VERSION,
+    PREVIOUS_FORMAT_VERSION,
     TABLES,
     create_tables,
     finish_schema,
@@ -49,7 +50,7 @@ from fingerprint_server.database.postgres.schema import (
 from fingerprint_server.database.review_schema import REVIEW_TABLE
 from fingerprint_server.database.sqlite import QueryTooBroadError as QueryTooBroadError
 from fingerprint_server.database.sqlite import QueueFullError as QueueFullError
-from fingerprint_server.database.sqlite.migrations import MUSICBRAINZ_VERIFICATION_VERSION
+from fingerprint_server.database.sqlite.migrations import METADATA_VERIFICATION_VERSION
 from fingerprint_server.schemas import (
     acoustic_reference_id as acoustic_reference_id,
 )
@@ -126,17 +127,27 @@ class PostgresStore(PostgresStoreQueueMixin, PostgresMigrationMixin):
                 postgres_postings.POSTINGS_VERSION,
                 LEGACY_FORMAT_VERSION,
                 postgres_postings.LEGACY_POSTINGS_VERSION,
+                PREVIOUS_FORMAT_VERSION,
+                postgres_postings.PREVIOUS_POSTINGS_VERSION,
             ):
                 raise ValueError(
                     f"Unsupported PostgreSQL schema version; expected {FORMAT_VERSION}"
                 )
             self._format_version = version[0]["format_version"]
+            needs_upgrade = self._format_version < FORMAT_VERSION
+            if needs_upgrade:
+                self._require_upgrade_locks(db)
             self._migrate_submission_codes(db)
-            if self._format_version in (
-                LEGACY_FORMAT_VERSION,
-                postgres_postings.LEGACY_POSTINGS_VERSION,
-            ):
-                self._format_version += 2
+            if needs_upgrade:
+                self._format_version = (
+                    postgres_postings.POSTINGS_VERSION
+                    if self._format_version
+                    in (
+                        postgres_postings.LEGACY_POSTINGS_VERSION,
+                        postgres_postings.PREVIOUS_POSTINGS_VERSION,
+                    )
+                    else FORMAT_VERSION
+                )
                 db.execute(
                     "UPDATE migration_info SET format_version=%s",
                     (self._format_version,),
@@ -291,7 +302,7 @@ class PostgresStore(PostgresStoreQueueMixin, PostgresMigrationMixin):
                 "SELECT value FROM service_state WHERE key='verification_version'"
             ).fetchone()
             enabled = "1" if self.musicbrainz_enabled else "0"
-            current = str(MUSICBRAINZ_VERIFICATION_VERSION)
+            current = str(METADATA_VERIFICATION_VERSION)
             changed = previous is None or previous["value"] != enabled
             changed |= self.musicbrainz_enabled and (version is None or version["value"] != current)
             if changed:
@@ -417,7 +428,7 @@ class PostgresStore(PostgresStoreQueueMixin, PostgresMigrationMixin):
                 "AND recording_key IS NOT NULL AND verification_version=%s "
                 "AND (recording_key=ANY(%s) OR upper(metadata::jsonb->>'isrc')=ANY(%s)) "
                 "ORDER BY id LIMIT 10000",
-                (MUSICBRAINZ_VERIFICATION_VERSION, mbids, isrcs),
+                (METADATA_VERIFICATION_VERSION, mbids, isrcs),
             ).fetchall()
             resolved = resolve_availability(items, candidates)
             keys = sorted({key for key in resolved if key is not None})
@@ -433,7 +444,7 @@ class PostgresStore(PostgresStoreQueueMixin, PostgresMigrationMixin):
                 "SELECT t.recording_key,t.metadata,s.document FROM relevant t "
                 "LEFT JOIN representatives r ON r.reference_id=t.reference_key "
                 "LEFT JOIN submissions s ON s.id=r.id",
-                (MUSICBRAINZ_VERIFICATION_VERSION, keys),
+                (METADATA_VERIFICATION_VERSION, keys),
             )
             for row in variants:
                 document = row["document"]

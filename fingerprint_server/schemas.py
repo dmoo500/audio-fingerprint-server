@@ -53,7 +53,7 @@ def metadata_searchable(metadata: object) -> bool:
         return False
 
 
-def metadata_complete(metadata: object) -> bool:
+def metadata_complete(metadata: object, *, allow_missing_identifier: bool = False) -> bool:
     """Whether supplied metadata is sufficient to publish a searchable reference."""
     if not isinstance(metadata, Mapping):
         return False
@@ -76,6 +76,8 @@ def metadata_complete(metadata: object) -> bool:
             return False
     except OverflowError:
         return False
+    if allow_missing_identifier:
+        return True
     isrc = metadata.get("isrc")
     if isinstance(isrc, str) and re.fullmatch(ISRC_PATTERN, isrc):
         return True

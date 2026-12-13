@@ -32,8 +32,8 @@ from fingerprint_server.schemas import decode_submission, metadata_complete
 from fingerprint_server.settings import MUSICBRAINZ_CACHE_TTL_DAYS
 
 LOGGER = logging.getLogger(__name__)
-DB_SCHEMA_VERSION = 13
-MUSICBRAINZ_VERIFICATION_VERSION = 1
+DB_SCHEMA_VERSION = 15
+METADATA_VERIFICATION_VERSION = 1
 
 SCHEMA = f"""
 CREATE TABLE submissions (
@@ -44,7 +44,8 @@ CREATE TABLE submissions (
     pending_check INTEGER NOT NULL DEFAULT 0,
     enqueued_at REAL NOT NULL DEFAULT 0,
     background_kind INTEGER NOT NULL DEFAULT 0,
-    document_compressed BLOB, document_bytes INTEGER, document_chars INTEGER
+    document_compressed BLOB, document_bytes INTEGER, document_chars INTEGER,
+    document_optimized INTEGER NOT NULL DEFAULT 0 CHECK(document_optimized IN (0,1))
 );
 CREATE INDEX submissions_pending ON submissions(state, retry_at, created_at);
 CREATE INDEX submissions_pending_due ON submissions(state, pending_due_at, created_at);
@@ -176,6 +177,14 @@ def initialize_database(db: sqlite3.Connection, path: Path, *, create_backup: bo
             if version < 13:
                 migrate_reference_hashes(db)
                 db.execute("PRAGMA user_version=13")
+            if version < 14:
+                db.execute(
+                    "ALTER TABLE submissions ADD COLUMN document_optimized "
+                    "INTEGER NOT NULL DEFAULT 0 CHECK(document_optimized IN (0,1))"
+                )
+                db.execute("PRAGMA user_version=14")
+            if version < 15:
+                db.execute("PRAGMA user_version=15")
         if empty or version < 12:
             for statement in DOCUMENT_GUARDS:
                 db.execute(statement)
@@ -266,6 +275,10 @@ def _validate_schema(db: sqlite3.Connection, version: int) -> bool:
                 raise RuntimeError(f"Unrecognized compact state column in {table}")
     if version >= 12:
         validate_document_columns(db)
+    if version >= 14:
+        types = {row[1]: row[2].upper() for row in db.execute("PRAGMA table_info(submissions)")}
+        if types.get("document_optimized") != "INTEGER":
+            raise RuntimeError("Unrecognized document optimization column")
     if version >= 9:
         triggers = {
             row[0]
@@ -314,6 +327,8 @@ def _validate_schema(db: sqlite3.Connection, version: int) -> bool:
             expected.add("state_raw")
         if table == "submissions" and version >= 12:
             expected.update({"document_compressed", "document_bytes", "document_chars"})
+        if table == "submissions" and version >= 14:
+            expected.add("document_optimized")
         if columns != expected:
             raise RuntimeError(
                 f"Unrecognized fingerprint database columns in {table}; refusing to migrate"
@@ -372,7 +387,7 @@ def _migrate_logical_recordings(db: sqlite3.Connection) -> None:
         db.execute("ALTER TABLE reference_tracks ADD COLUMN recording_key TEXT")
     for row in db.execute(
         "SELECT id,metadata FROM reference_tracks WHERE verification_version=?",
-        (MUSICBRAINZ_VERIFICATION_VERSION,),
+        (METADATA_VERIFICATION_VERSION,),
     ).fetchall():
         try:
             metadata = json.loads(row["metadata"])

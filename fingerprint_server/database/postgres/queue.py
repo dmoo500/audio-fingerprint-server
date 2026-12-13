@@ -170,13 +170,21 @@ class PostgresStoreQueueMixin(Protocol):
         metadata: dict[str, Any],
         fingerprints: list[tuple[str, int]],
         verified: bool = False,
+        *,
+        allow_missing_identifier: bool = False,
     ) -> None:
         """Publish reference, landmarks and submission completion atomically."""
         from fingerprint_server.database import postgres as _postgres
 
         if self.musicbrainz_enabled and not verified:
             raise ValueError("MusicBrainz verification is required to publish")
-        if not _postgres.metadata_complete(metadata):
+        if allow_missing_identifier and not verified:
+            raise ValueError("Verified metadata is required without an identifier")
+        if allow_missing_identifier and metadata.get("recording_mbid"):
+            raise ValueError("An unverified MusicBrainz recording ID cannot be published")
+        if not _postgres.metadata_complete(
+            metadata, allow_missing_identifier=allow_missing_identifier
+        ):
             self.pending_metadata(submission_id)
             return
         recording_key = (
@@ -193,7 +201,7 @@ class PostgresStoreQueueMixin(Protocol):
                     reference_id,
                     _postgres.json.dumps(metadata),
                     _postgres.time.time(),
-                    _postgres.MUSICBRAINZ_VERIFICATION_VERSION if verified else 0,
+                    _postgres.METADATA_VERIFICATION_VERSION if verified else 0,
                     recording_key,
                 ),
             ).fetchone()
@@ -213,7 +221,7 @@ class PostgresStoreQueueMixin(Protocol):
                     "WHERE reference_key=%s AND publication_ready=0",
                     (
                         _postgres.json.dumps(metadata),
-                        _postgres.MUSICBRAINZ_VERIFICATION_VERSION if verified else 0,
+                        _postgres.METADATA_VERIFICATION_VERSION if verified else 0,
                         recording_key,
                         reference_id,
                     ),

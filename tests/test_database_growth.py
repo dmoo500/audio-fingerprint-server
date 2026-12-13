@@ -1,6 +1,7 @@
 """Published growth diagrams are reproducible from measured, attributed snapshots."""
 
 import json
+import math
 import re
 import runpy
 from pathlib import Path
@@ -13,9 +14,10 @@ def test_growth_diagrams_match_measurements() -> None:
     charts = json.loads((root / "docs" / "database-growth.json").read_text())
     assert set(charts) == {"sqlite", "psql"}
     for chart in charts.values():
-        assert [point["label"] for point in chart["snapshots"]] == [
-            str(index) for index in range(1, len(chart["snapshots"]) + 1)
+        measured_labels = [
+            point["label"] for point in chart["snapshots"] if point.get("size_basis") != "estimate"
         ]
+        assert measured_labels == [str(index) for index in range(1, len(measured_labels) + 1)]
         generated = render(chart)
         assert not re.search(r"\b\d{4}-\d{2}-\d{2}\b|\b\d{2}:\d{2}", generated)
         assert (root / "docs" / chart["output"]).read_text() == generated
@@ -54,3 +56,125 @@ def test_schema_markers_identify_snapshot_intervals() -> None:
     assert "not exact times" in svg.find(f"{ns}desc").text
     postgres = ElementTree.fromstring(render(charts["psql"]))
     assert not postgres.findall(f".//{ns}path[@class='schema-change']")
+
+
+def test_before_after_comparisons_show_scope_and_measured_values() -> None:
+    root = Path(__file__).resolve().parents[1]
+    render = runpy.run_path(str(root / "scripts" / "render_database_growth.py"))["render"]
+    chart = json.loads((root / "docs" / "database-growth.json").read_text())["sqlite"]
+    svg = ElementTree.fromstring(render(chart))
+    ns = "{http://www.w3.org/2000/svg}"
+    comparisons = svg.findall(f".//{ns}g[@class='storage-comparison']")
+    assert len(comparisons) == len(chart["comparisons"])
+    for element, item in zip(comparisons, chart["comparisons"], strict=True):
+        assert element.find(f"{ns}title").text == item["source"]
+        labels = [text.text for text in element.findall(f"{ns}text")]
+        assert labels[0] == item["label"]
+        assert f"{item['before_mib']:,.2f} to {item['after_mib']:,.2f} MiB" in labels[1]
+    production = chart["comparisons"][-1]
+    points = {point["label"]: point for point in chart["snapshots"]}
+    before, after = points["11"], points["12"]
+    assert (production["before_mib"], production["after_mib"]) == (
+        before["size_mib"],
+        after["size_mib"],
+    )
+    assert (before["references"], before["landmarks"]) == (after["references"], after["landmarks"])
+
+
+def test_estimated_savings_are_separate_and_relative_to_their_snapshot() -> None:
+    root = Path(__file__).resolve().parents[1]
+    render = runpy.run_path(str(root / "scripts" / "render_database_growth.py"))["render"]
+    chart = json.loads((root / "docs" / "database-growth.json").read_text())["sqlite"]
+    svg = ElementTree.fromstring(render(chart))
+    ns = "{http://www.w3.org/2000/svg}"
+    estimates = svg.findall(f".//{ns}g[@class='storage-estimate']")
+    assert len(estimates) == len(chart["estimates"])
+    for element, item in zip(estimates, chart["estimates"], strict=True):
+        point = next(point for point in chart["snapshots"] if point["label"] == item["point"])
+        percent = item["saved_mib"] / point["size_mib"] * 100
+        assert element.find(f"{ns}title").text == item["source"]
+        labels = [text.text for text in element.findall(f"{ns}text")]
+        assert labels[0] == item["label"]
+        assert f"~{percent:.0f}% of point" in labels[1]
+
+
+def test_savings_estimates_follow_recorded_sample_inputs() -> None:
+    root = Path(__file__).resolve().parents[1]
+    chart = json.loads((root / "docs" / "database-growth.json").read_text())["sqlite"]
+    estimates = {item["point"]: item["saved_mib"] for item in chart["estimates"]}
+    snapshot = next(point for point in chart["snapshots"] if point["label"] == "7")
+    landmark_ratio = snapshot["landmarks"] / 236_051_356
+    dictionary_ratio = 17_659_127 / 16_885_292
+    before = (5_633_048_576 + 5_327_413_248) * landmark_ratio
+    after = (3_903_385_600 + 3_426_390_016) * landmark_ratio + (
+        337_797_120 + 376_623_104
+    ) * dictionary_ratio
+    assert math.isclose(estimates["7"], (before - after) / 2**20, abs_tol=0.01)
+    sample_rate = (387 - 288.46) / 387
+    table_mib = 7_329.53515625 * 7_424 / 7_413
+    remaining = table_mib * sample_rate * (7_424 - 870) / 7_424
+    assert math.isclose(estimates["10"], remaining, abs_tol=0.01)
+
+
+def test_estimated_points_keep_measured_counts_and_use_estimated_sizes() -> None:
+    root = Path(__file__).resolve().parents[1]
+    render = runpy.run_path(str(root / "scripts" / "render_database_growth.py"))["render"]
+    chart = json.loads((root / "docs" / "database-growth.json").read_text())["sqlite"]
+    points = {point["label"]: point for point in chart["snapshots"]}
+    estimates = {item["point"]: item["saved_mib"] for item in chart["estimates"]}
+    for label in ("7E", "10B", "10E"):
+        point = points[label]
+        measured = points[point["estimated_from"]]
+        assert point["size_basis"] == "estimate"
+        assert (point["references"], point["landmarks"]) == (
+            measured["references"],
+            measured["landmarks"],
+        )
+    assert math.isclose(points["7E"]["size_mib"], points["7"]["size_mib"] + estimates["7"])
+    assert math.isclose(points["10E"]["size_mib"], points["10"]["size_mib"] - estimates["10"])
+    total_saving = 7_329.53515625 * 7_424 / 7_413 * (387 - 288.46) / 387
+    already_saved = total_saving * 870 / 7_424
+    assert math.isclose(
+        points["10B"]["size_mib"], points["10"]["size_mib"] + already_saved, abs_tol=0.01
+    )
+    svg = ElementTree.fromstring(render(chart))
+    ns = "{http://www.w3.org/2000/svg}"
+    circles = svg.findall(f".//{ns}circle")
+    outlines = svg.findall(f".//{ns}path[@class='estimated-size']")
+    assert len(outlines) == 3
+    for label in ("7E", "10B", "10E"):
+        index = next(i for i, point in enumerate(chart["snapshots"]) if point["label"] == label)
+        assert circles[index].get("stroke-dasharray") == "2 2"
+        assert "estimated" in circles[index].find(f"{ns}title").text
+        assert any(outline.find(f"{ns}title").text.startswith(label) for outline in outlines)
+
+
+def test_sqlite_values_are_below_the_chart() -> None:
+    root = Path(__file__).resolve().parents[1]
+    render = runpy.run_path(str(root / "scripts" / "render_database_growth.py"))["render"]
+    chart = json.loads((root / "docs" / "database-growth.json").read_text())["sqlite"]
+    svg = ElementTree.fromstring(render(chart))
+    ns = "{http://www.w3.org/2000/svg}"
+    marker = svg.find(f".//{ns}path[@class='schema-change']")
+    bottom = int(marker.attrib["d"].split("V")[1])
+    headings = {text.text: text for text in svg.findall(f".//{ns}text")}
+    for label in (chart["size_label"], "Stored references", "Stored landmarks (M)"):
+        assert float(headings[label].attrib["y"]) > bottom
+
+
+def test_landmark_labels_are_compact_but_exact_counts_remain_accessible() -> None:
+    root = Path(__file__).resolve().parents[1]
+    render = runpy.run_path(str(root / "scripts" / "render_database_growth.py"))["render"]
+    charts = json.loads((root / "docs" / "database-growth.json").read_text())
+    ns = "{http://www.w3.org/2000/svg}"
+    for chart in charts.values():
+        svg = ElementTree.fromstring(render(chart))
+        labels = [text.text for text in svg.findall(f".//{ns}text")]
+        circles = svg.findall(f".//{ns}circle")
+        for index, point in enumerate(chart["snapshots"]):
+            approximate = "~" if point["landmarks"] % 10_000 else ""
+            value = f"{point['landmarks'] / 1_000_000:,.2f}".rstrip("0").rstrip(".")
+            assert f"{point['label']}: {approximate}{value}M" in labels
+            assert circles[2 * len(chart["snapshots"]) + index].find(f"{ns}title").text == (
+                f"{point['label']}: {point['landmarks']:,}"
+            )

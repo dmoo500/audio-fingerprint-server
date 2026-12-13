@@ -24,11 +24,16 @@ from fingerprint_server.database.codes import (
     ArtworkState,
     SubmissionState,
 )
-from fingerprint_server.database.postgres.postings import LEGACY_POSTINGS_VERSION, POSTINGS_VERSION
+from fingerprint_server.database.postgres.postings import (
+    LEGACY_POSTINGS_VERSION,
+    POSTINGS_VERSION,
+    PREVIOUS_POSTINGS_VERSION,
+)
 from fingerprint_server.database.postgres.schema import (
     EXTENSION_TABLES,
     FORMAT_VERSION,
     LEGACY_FORMAT_VERSION,
+    PREVIOUS_FORMAT_VERSION,
     SQLITE_SCHEMA_VERSION,
     TABLES,
 )
@@ -87,16 +92,22 @@ def validate_postgres(db: psycopg.Connection, schema: str) -> tuple[str, ...]:
         for format_version in (
             LEGACY_FORMAT_VERSION,
             LEGACY_POSTINGS_VERSION,
+            PREVIOUS_FORMAT_VERSION,
+            PREVIOUS_POSTINGS_VERSION,
             FORMAT_VERSION,
             POSTINGS_VERSION,
         )
-        for provenance in (8, 9, 10, 11, 12, SQLITE_SCHEMA_VERSION)
+        for provenance in (8, 9, 10, 11, 12, 13, 14, SQLITE_SCHEMA_VERSION)
     }:
         raise ValueError(f"Unsupported PostgreSQL format/provenance: {versions}")
     expected = {name: set(spec["columns"]) for name, spec in TABLES.items()}
     expected["landmarks"] = {"hash", "reference_id", "offset"}
     expected["migration_info"] = {"format_version", "sqlite_schema_version"}
-    if versions[0][0] in (LEGACY_POSTINGS_VERSION, POSTINGS_VERSION):
+    if versions[0][0] in (
+        LEGACY_POSTINGS_VERSION,
+        PREVIOUS_POSTINGS_VERSION,
+        POSTINGS_VERSION,
+    ):
         expected["landmark_postings"] = {
             "hash",
             "reference_block",

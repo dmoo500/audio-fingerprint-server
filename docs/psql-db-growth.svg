@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1300" height="600" viewBox="0 0 1300 600" role="img" aria-labelledby="title description">
 <title id="title">Psql DB Growth</title>
-<desc id="description">1: 7,259.73 MiB, 838 stored references, 56,915,996 landmarks.; 2: 7,319.93 MiB, 845 stored references, 57,373,098 landmarks.; 3: 7,921.11 MiB, 907 stored references, 61,511,086 landmarks.; 4: 11,928.62 MiB, 1,205 stored references, 81,910,198 landmarks.</desc>
+<desc id="description">1: 7,259.73 MiB, 838 stored references, 56,915,996 landmarks.; 2: 7,319.93 MiB, 845 stored references, 57,373,098 landmarks.; 3: 7,921.11 MiB, 907 stored references, 61,511,086 landmarks.; 4: 11,928.62 MiB, 1,205 stored references, 81,910,198 landmarks. Landmark labels are rounded to the nearest ten thousand; exact values are in this description and the point tooltips.</desc>
 <rect width="1300" height="600" fill="#ffffff"/>
 <g font-family="sans-serif" fill="#222222">
 <text x="650" y="32" font-size="23" font-weight="bold" text-anchor="middle">Psql DB Growth</text>
@@ -42,9 +42,9 @@
 <text x="890" y="326" font-size="14">3: 907</text>
 <text x="890" y="348" font-size="14">4: 1,205</text>
 <text x="245" y="106" fill="#b65c00" font-size="13" text-anchor="middle">Landmarks</text>
-<text x="245" y="514" fill="#b65c00" font-size="12" text-anchor="middle">0</text>
-<text x="245" y="319.0" fill="#b65c00" font-size="12" text-anchor="middle">45,000,000</text>
-<text x="245" y="124" fill="#b65c00" font-size="12" text-anchor="middle">90,000,000</text>
+<text x="245" y="514" fill="#b65c00" font-size="12" text-anchor="middle">0M</text>
+<text x="245" y="319.0" fill="#b65c00" font-size="12" text-anchor="middle">45M</text>
+<text x="245" y="124" fill="#b65c00" font-size="12" text-anchor="middle">90M</text>
 <path d="M340.00 263.36L500.00 261.38" fill="none" stroke="#b65c00" stroke-width="3"/>
 <path d="M500.00 261.38L660.00 243.45" fill="none" stroke="#b65c00" stroke-width="3"/>
 <path d="M660.00 243.45L820.00 155.06" fill="none" stroke="#b65c00" stroke-width="3"/>
@@ -52,11 +52,11 @@
 <circle cx="500.00" cy="261.38" r="5" fill="#b65c00" stroke="#b65c00" stroke-width="2"><title>2: 57,373,098</title></circle>
 <circle cx="660.00" cy="243.45" r="5" fill="#b65c00" stroke="#b65c00" stroke-width="2"><title>3: 61,511,086</title></circle>
 <circle cx="820.00" cy="155.06" r="5" fill="#b65c00" stroke="#b65c00" stroke-width="2"><title>4: 81,910,198</title></circle>
-<text x="890" y="396" fill="#b65c00" font-size="15" font-weight="bold">Stored landmarks</text>
-<text x="890" y="420" font-size="14">1: 56,915,996</text>
-<text x="890" y="442" font-size="14">2: 57,373,098</text>
-<text x="890" y="464" font-size="14">3: 61,511,086</text>
-<text x="890" y="486" font-size="14">4: 81,910,198</text>
+<text x="890" y="396" fill="#b65c00" font-size="15" font-weight="bold">Stored landmarks (M)</text>
+<text x="890" y="420" font-size="14">1: ~56.92M</text>
+<text x="890" y="442" font-size="14">2: ~57.37M</text>
+<text x="890" y="464" font-size="14">3: ~61.51M</text>
+<text x="890" y="486" font-size="14">4: ~81.91M</text>
 <text x="340.0" y="540" text-anchor="middle" font-size="13">1</text>
 <text x="500.0" y="540" text-anchor="middle" font-size="13">2</text>
 <text x="660.0" y="540" text-anchor="middle" font-size="13">3</text>

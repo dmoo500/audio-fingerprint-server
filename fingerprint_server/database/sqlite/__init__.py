@@ -37,7 +37,7 @@ from fingerprint_server.database.metrics import initialize_metrics, searchable_r
 from fingerprint_server.database.notifications import notify_sqlite, track_changes
 from fingerprint_server.database.review_schema import REVIEW_TABLE
 from fingerprint_server.database.sqlite.migrations import (
-    MUSICBRAINZ_VERIFICATION_VERSION,
+    METADATA_VERIFICATION_VERSION,
     initialize_database,
 )
 from fingerprint_server.database.sqlite.queue import StoreQueueMixin
@@ -138,7 +138,7 @@ class Store(StoreQueueMixin):
                 "SELECT value FROM service_state WHERE key='verification_version'"
             ).fetchone()
             enabled = "1" if self.musicbrainz_enabled else "0"
-            current_version = str(MUSICBRAINZ_VERIFICATION_VERSION)
+            current_version = str(METADATA_VERIFICATION_VERSION)
             changed = previous is None or previous[0] != enabled
             if self.musicbrainz_enabled and (
                 previous_version is None or previous_version[0] != current_version
@@ -149,14 +149,14 @@ class Store(StoreQueueMixin):
                     db.execute(
                         "UPDATE reference_tracks SET publication_ready=0 "
                         "WHERE verification_version!=?",
-                        (MUSICBRAINZ_VERIFICATION_VERSION,),
+                        (METADATA_VERIFICATION_VERSION,),
                     )
                     rows = db.execute(
                         "SELECT s.id FROM submissions s "
                         "LEFT JOIN reference_tracks t ON t.reference_key=s.reference_id "
                         f"WHERE s.state={SubmissionState.PROCESSED.value} AND "
                         "(s.reference_id IS NULL OR coalesce(t.verification_version,0)!=?)",
-                        (MUSICBRAINZ_VERIFICATION_VERSION,),
+                        (METADATA_VERIFICATION_VERSION,),
                     ).fetchall()
                     for (submission_id,) in rows:
                         row = db.execute(
@@ -399,7 +399,7 @@ class Store(StoreQueueMixin):
                 "AND t.verification_version=? AND ("
                 + " OR ".join(clauses)
                 + ") ORDER BY t.id LIMIT 10000",
-                [str(MUSICBRAINZ_VERIFICATION_VERSION), *params],
+                [str(METADATA_VERIFICATION_VERSION), *params],
             ).fetchall()
         resolved = resolve_availability(items, [dict(row) for row in rows])
         keys = sorted({key for key in resolved if key is not None})
@@ -420,7 +420,7 @@ class Store(StoreQueueMixin):
                     "'format_id',json_extract(s.document,'$.format_id')) END AS document "
                     "FROM relevant t LEFT JOIN representatives r ON r.reference_id=t.reference_key "
                     "LEFT JOIN submissions s ON s.id=r.id",
-                    [str(MUSICBRAINZ_VERIFICATION_VERSION), *keys],
+                    [str(METADATA_VERIFICATION_VERSION), *keys],
                 )
                 for row in variants:
                     document = row["document"]

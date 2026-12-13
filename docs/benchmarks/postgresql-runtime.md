@@ -22,7 +22,7 @@ uv run --no-sync --with 'psycopg[binary]>=3.2,<4' \
   --schema fingerprint_import
 ```
 
-Allow disk space for the temporary SQLite copy, PostgreSQL tables, indexes, WAL and backups. The tool does not delete the source or import into an existing schema. Older backups must first be upgraded to schema 11 **on a separate copy** using the existing SQLite migration; retain the unmodified backup. The importer creates PostgreSQL format 3, shared with the optional [runtime backend](../operations/deployment.md#optional-postgresql-backend). It does not change the running server's configuration or enable PostgreSQL automatically.
+Allow disk space for the temporary SQLite copy, PostgreSQL tables, indexes, WAL and backups. The tool does not delete the source or import into an existing schema. Older backups must first be upgraded to schema 11 **on a separate copy** using the existing SQLite migration; retain the unmodified backup. The importer creates PostgreSQL format 5, shared with the optional [runtime backend](../operations/deployment.md#optional-postgresql-backend). It does not change the running server's configuration or enable PostgreSQL automatically.
 
 The importer was tested against an isolated copy of the schema 7 backup after adding the schema 8 index: 917 submissions, 836 references, 1,315 cache entries, two service-state entries and 56,816,420 landmarks were verified in 272.7 seconds on the local setup. This excludes making the SQLite copy and is not a hosting or network performance estimate. No live cutover was performed.
 

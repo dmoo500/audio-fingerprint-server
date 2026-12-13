@@ -10,6 +10,7 @@ from test_postgres_migration import postgres as postgres
 from test_postgres_migration import source as source
 from test_postgres_reverse_migration import reverse as reverse
 
+from fingerprint_server.database.postgres import FORMAT_VERSION
 from fingerprint_server.database.postgres.postings import insert
 
 
@@ -103,7 +104,7 @@ def test_active_service_and_failure_rollback(source, postgres, migration, layout
     with postgres.transaction():
         assert postgres.execute(
             "SELECT format_version FROM locked_test.migration_info"
-        ).fetchone() == (3,)
+        ).fetchone() == (FORMAT_VERSION,)
         assert postgres.execute(
             "SELECT to_regclass('locked_test.landmark_postings')"
         ).fetchone() == (None,)

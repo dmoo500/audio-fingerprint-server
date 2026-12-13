@@ -26,7 +26,9 @@ def legacy_v9(path: Path) -> None:
         db.executescript(
             SCHEMA.replace(LANDMARK_SCHEMA, LEGACY_LANDMARK_SCHEMA)
             .replace(
-                ",\n    document_compressed BLOB, document_bytes INTEGER, document_chars INTEGER",
+                ",\n    document_compressed BLOB, document_bytes INTEGER, document_chars INTEGER,"
+                "\n    document_optimized INTEGER NOT NULL DEFAULT 0 "
+                "CHECK(document_optimized IN (0,1))",
                 "",
             )
             .replace("state INTEGER NOT NULL, state_raw TEXT", "state TEXT NOT NULL")

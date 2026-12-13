@@ -14,6 +14,7 @@ from fingerprint_server.database.postgres.postings import (
     CREATE,
     LEGACY_POSTINGS_VERSION,
     POSTINGS_VERSION,
+    PREVIOUS_POSTINGS_VERSION,
     VIEW,
 )
 from fingerprint_server.database.postgres.schema import FORMAT_VERSION
@@ -43,7 +44,11 @@ def migrate(db: psycopg.Connection, schema: str, target: int) -> dict:
         validate_postgres(db, schema)
         version = db.execute("SELECT format_version FROM migration_info").fetchone()
         assert version is not None
-        layout = 2 if version[0] in (LEGACY_POSTINGS_VERSION, POSTINGS_VERSION) else 1
+        layout = (
+            2
+            if version[0] in (LEGACY_POSTINGS_VERSION, PREVIOUS_POSTINGS_VERSION, POSTINGS_VERSION)
+            else 1
+        )
         if layout == target:
             return {"version": target, "changed": False}
         before = checksum(db, "landmarks")
@@ -84,7 +89,8 @@ def migrate(db: psycopg.Connection, schema: str, target: int) -> dict:
             db.execute("DROP FUNCTION valid_posting(bigint,integer,bigint[],integer[])")
             db.execute("ALTER TABLE landmark_rows RENAME TO landmarks")
             db.execute("CREATE INDEX landmarks_reference ON landmarks(reference_id)")
-        format_version = target + (FORMAT_VERSION - 1 if version[0] >= FORMAT_VERSION else 0)
+        generation = 4 if version[0] >= FORMAT_VERSION else 2 if version[0] >= 3 else 0
+        format_version = target + generation
         db.execute("UPDATE migration_info SET format_version=%s", (format_version,))
         validate_postgres(db, schema)
         return {"version": target, "changed": True, "landmarks_sha256": before}

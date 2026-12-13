@@ -131,7 +131,7 @@ def test_command_line(source: Path, postgres: object) -> None:
 def test_refuses_wrong_schema(source: Path, migration: dict) -> None:
     with sqlite3.connect(source) as db:
         db.execute("PRAGMA user_version=7")
-        with pytest.raises(ValueError, match=f"schema {SQLITE_SCHEMA_VERSION}"):
+        with pytest.raises(ValueError, match=f"schema 11 through {SQLITE_SCHEMA_VERSION}"):
             migration["validate_source"](db)
 
 

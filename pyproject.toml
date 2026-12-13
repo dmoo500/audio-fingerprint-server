@@ -13,6 +13,7 @@ dependencies = [
     "aiohttp>=3.12,<4",
     "httpx>=0.28,<1",
     "pydantic-settings>=2.6,<3",
+    "zstandard>=0.23,<1",
     "audio-fingerprint @ git+https://github.com/dmoo500/audio-fingerprint.git@4f8b5d7b98554d14e8cc66a64c49305dbce408c2",
 ]
 

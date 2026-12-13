@@ -11,20 +11,38 @@ from pathlib import Path
 def render(chart: dict) -> str:
     """Render a labeled multi-scale chart without inferring unmeasured data."""
     snapshots = chart["snapshots"]
+    comparisons = chart.get("comparisons", [])
+    estimates = chart.get("estimates", [])
     colors = ("#1769aa", "#1b6d38", "#b65c00")
     series = (
         ("size_mib", "MiB", chart["size_label"]),
         ("references", "References", "Stored references"),
-        ("landmarks", "Landmarks", "Stored landmarks"),
+        ("landmarks", "Landmarks", "Stored landmarks (M)"),
     )
-    height = max(480, 200 + len(snapshots) * 100)
-    bottom = height - 90
+    below_chart = bool(comparisons or estimates)
     top = 120
-    xs = [340 + index * 480 / max(1, len(snapshots) - 1) for index in range(len(snapshots))]
+    if below_chart:
+        bottom = 600
+        legend_top = 710
+        legend_height = 24 + len(snapshots) * 22
+        comparison_height = 42 + len(comparisons) * 42 + 16 + 24 + len(estimates) * 42 + 17
+        height = legend_top + max(legend_height, comparison_height) + 35
+        graph_right = 1250
+        x_span = 860
+    else:
+        height = max(480, 200 + len(snapshots) * 100)
+        bottom = height - 90
+        graph_right = 850
+        x_span = 480
+    xs = [340 + index * x_span / max(1, len(snapshots) - 1) for index in range(len(snapshots))]
     description = "; ".join(
         f"{point['label']}: {point['size_mib']:,.2f} MiB, "
         f"{point['references']:,} stored references, {point['landmarks']:,} landmarks."
         for point in snapshots
+    )
+    description += (
+        " Landmark labels are rounded to the nearest ten thousand; exact values are in this "
+        "description and the point tooltips."
     )
     changes = chart.get("schema_changes", [])
     if changes:
@@ -32,6 +50,30 @@ def render(chart: dict) -> str:
             " Dashed vertical lines mark schema changes between snapshots, not exact times: "
             + "; ".join(f"{change['label']} after snapshot {change['after']}" for change in changes)
             + "."
+        )
+    if comparisons:
+        description += (
+            " Separately measured before-and-after comparisons use different scopes and "
+            "include offline experiments; do not compare them with one another: "
+            + "; ".join(
+                f"{item['label']}: {item['before_mib']:,.2f} to {item['after_mib']:,.2f} MiB"
+                for item in comparisons
+            )
+            + "."
+        )
+    if estimates:
+        description += (
+            " Estimated savings are illustrative, not measurements: "
+            + "; ".join(
+                f"{item['label']}: approximately {round(item['saved_mib'], -2):,.0f} MiB"
+                for item in estimates
+            )
+            + "."
+        )
+    if any(point.get("size_basis") == "estimate" for point in snapshots):
+        description += (
+            " Hollow dashed markers and dashed lines denote estimated database sizes "
+            "for the same references and landmarks, not measured snapshots."
         )
     lines = [
         f'<svg xmlns="http://www.w3.org/2000/svg" width="1300" height="{height}" '
@@ -49,7 +91,7 @@ def render(chart: dict) -> str:
     ]
     for fraction in (0, 0.5, 1):
         y = bottom - fraction * (bottom - top)
-        lines.append(f'<path d="M300 {y}H850" stroke="#dddddd"/>')
+        lines.append(f'<path d="M300 {y}H{graph_right}" stroke="#dddddd"/>')
     if initial_schema := chart.get("initial_schema"):
         lines.append(
             f'<text x="{xs[0]:.2f}" y="{top - 8}" fill="#555555" font-size="12" '
@@ -68,13 +110,16 @@ def render(chart: dict) -> str:
             "</title></path>"
         )
         lines.append(
-            f'<text x="{x:.2f}" y="{top - 8}" fill="#555555" font-size="12" '
+            f'<text x="{x:.2f}" y="{top - change.get("label_offset", 8)}" '
+            f'fill="#555555" font-size="12" '
             f'text-anchor="middle">{escape(change["label"])}</text>'
         )
     for index, ((key, unit, label), color) in enumerate(zip(series, colors, strict=True)):
         maximum = max(point[key] for point in snapshots)
         quantum = 10 ** math.floor(math.log10(maximum))
         ceiling = math.ceil(maximum / quantum) * quantum
+        if key == "size_mib":
+            size_ceiling = ceiling
         axis_x = (55, 145, 245)[index]
         lines.append(
             f'<text x="{axis_x}" y="106" fill="{color}" font-size="13" '
@@ -82,9 +127,14 @@ def render(chart: dict) -> str:
         )
         for fraction in (0, 0.5, 1):
             y = bottom - fraction * (bottom - top)
+            value = (
+                f"{ceiling * fraction / 1_000_000:,.2f}".rstrip("0").rstrip(".") + "M"
+                if key == "landmarks"
+                else f"{ceiling * fraction:,.0f}"
+            )
             lines.append(
                 f'<text x="{axis_x}" y="{y + 4}" fill="{color}" font-size="12" '
-                f'text-anchor="middle">{ceiling * fraction:,.0f}</text>'
+                f'text-anchor="middle">{value}</text>'
             )
         points = [
             (x, bottom - point[key] / ceiling * (bottom - top))
@@ -93,7 +143,8 @@ def render(chart: dict) -> str:
         for number in range(1, len(points)):
             (x1, y1), (x2, y2) = points[number - 1], points[number]
             different_basis = key == "size_mib" and any(
-                point.get("size_basis") == "file" for point in snapshots[number - 1 : number + 1]
+                point.get("size_basis") in {"file", "estimate"}
+                for point in snapshots[number - 1 : number + 1]
             )
             dash = ' stroke-dasharray="6 4"' if different_basis else ""
             lines.append(
@@ -101,24 +152,84 @@ def render(chart: dict) -> str:
                 f'stroke="{color}" stroke-width="3"{dash}/>'
             )
         for (x, y), point in zip(points, snapshots, strict=True):
-            fill = "#ffffff" if key == "size_mib" and point.get("size_basis") == "file" else color
+            basis = point.get("size_basis") if key == "size_mib" else None
+            fill = "#ffffff" if basis in {"file", "estimate"} else color
+            dash = ' stroke-dasharray="2 2"' if basis == "estimate" else ""
+            point_label = f"{point['label']}: {point[key]:,}"
+            if basis == "estimate":
+                point_label += " (estimated)"
             lines.append(
                 f'<circle cx="{x:.2f}" cy="{y:.2f}" r="5" fill="{fill}" '
-                f'stroke="{color}" stroke-width="2">'
-                f"<title>{escape(point['label'])}: {point[key]:,}</title></circle>"
+                f'stroke="{color}" stroke-width="2"{dash}>'
+                f"<title>{escape(point_label)}</title></circle>"
             )
-        legend_y = 120 + index * (50 + len(snapshots) * 22)
+        legend_y = legend_top if below_chart else 120 + index * (50 + len(snapshots) * 22)
+        legend_x = (300, 490, 670)[index] if below_chart else 890
         lines.append(
-            f'<text x="890" y="{legend_y}" fill="{color}" font-size="15" '
+            f'<text x="{legend_x}" y="{legend_y}" fill="{color}" font-size="15" '
             f'font-weight="bold">{escape(label)}</text>'
         )
         for number, point in enumerate(snapshots):
             value = f"{point[key]:,.2f}" if key == "size_mib" else f"{point[key]:,}"
+            if key == "landmarks":
+                approximate = "~" if point[key] % 10_000 else ""
+                value = f"{approximate}{point[key] / 1_000_000:,.2f}".rstrip("0").rstrip(".") + "M"
             if key == "size_mib" and point.get("size_basis") == "file":
                 value += " (file)"
+            if key == "size_mib" and point.get("size_basis") == "estimate":
+                value += " (estimated)"
             lines.append(
-                f'<text x="890" y="{legend_y + 24 + number * 22}" font-size="14">'
+                f'<text x="{legend_x}" y="{legend_y + 24 + number * 22}" font-size="14">'
                 f"{escape(point['label'])}: {value}</text>"
+            )
+    if any(point.get("size_basis") == "estimate" for point in snapshots):
+        for x, point in zip(xs, snapshots, strict=True):
+            if point.get("size_basis") != "estimate":
+                continue
+            y = bottom - point["size_mib"] / size_ceiling * (bottom - top)
+            lines.append(
+                f'<path class="estimated-size" d="M{x:.2f} {y - 9:.2f}'
+                f'L{x + 9:.2f} {y:.2f}L{x:.2f} {y + 9:.2f}L{x - 9:.2f} {y:.2f}Z" '
+                f'fill="none" stroke="{colors[0]}" stroke-width="2" stroke-dasharray="3 2">'
+                f"<title>{escape(point['label'])}: estimated size</title></path>"
+            )
+    y = legend_top if below_chart else 0
+    if comparisons:
+        lines.append(
+            f'<text x="890" y="{y}" font-size="15" font-weight="bold">'
+            "Measured before / after</text>"
+        )
+        lines.append(
+            f'<text x="890" y="{y + 18}" font-size="12">'
+            "Different scopes; offline tests are not production savings</text>"
+        )
+        for index, item in enumerate(comparisons):
+            entry_y = y + 42 + index * 42
+            change = (item["after_mib"] / item["before_mib"] - 1) * 100
+            lines.append(
+                f'<g class="storage-comparison"><title>{escape(item["source"])}</title>'
+                f'<text x="890" y="{entry_y}" font-size="13">'
+                f"{escape(item['label'])}</text>"
+                f'<text x="890" y="{entry_y + 17}" font-size="13">'
+                f"{item['before_mib']:,.2f} to {item['after_mib']:,.2f} MiB "
+                f"({change:+.1f}%)</text></g>"
+            )
+        y += 42 + len(comparisons) * 42 + 16
+    if estimates:
+        lines.append(
+            f'<text x="890" y="{y}" font-size="15" font-weight="bold">'
+            "Estimated savings (not measured)</text>"
+        )
+        for index, item in enumerate(estimates):
+            point = next(point for point in snapshots if point["label"] == item["point"])
+            percent = item["saved_mib"] / point["size_mib"] * 100
+            entry_y = y + 24 + index * 42
+            lines.append(
+                f'<g class="storage-estimate"><title>{escape(item["source"])}</title>'
+                f'<text x="890" y="{entry_y}" font-size="13">'
+                f"{escape(item['label'])}</text>"
+                f'<text x="890" y="{entry_y + 17}" font-size="13">'
+                f"~{round(item['saved_mib'], -2):,.0f} MiB (~{percent:.0f}% of point)</text></g>"
             )
     for x, point in zip(xs, snapshots, strict=True):
         lines.append(
@@ -127,8 +238,14 @@ def render(chart: dict) -> str:
         )
     lines.extend(
         [
-            f'<text x="575" y="{height - 24}" font-size="13" text-anchor="middle">'
-            "Measured snapshots; reference counts include unpublished references</text>",
+            f'<text x="575" y="{bottom + 65 if below_chart else height - 24}" '
+            f'font-size="13" text-anchor="middle">'
+            + (
+                "E/B: estimated size on identical reference and landmark counts"
+                if estimates
+                else "Measured snapshots; reference counts include unpublished references"
+            )
+            + "</text>",
             "</g></svg>",
         ]
     )

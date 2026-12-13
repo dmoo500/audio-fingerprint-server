@@ -33,6 +33,7 @@ class Settings(BaseSettings):
     musicbrainz_contact: str = ""
     musicbrainz_base_url: HttpUrl = HttpUrl("https://musicbrainz.org/ws/2")
     theaudiodb_api_key: SecretStr | None = None
+    discogs_index: Path | None = None
     housekeeping_enabled: bool = True
     background_recheck_queue_window: int = Field(default=2, ge=1, le=1000)
     pending_max_rechecks: int = Field(default=3, ge=1, le=1000)
@@ -47,6 +48,12 @@ class Settings(BaseSettings):
     @classmethod
     def empty_theaudiodb_key(cls, value: object) -> object:
         """Treat an empty optional API key as disabled."""
+        return None if value == "" else value
+
+    @field_validator("discogs_index", mode="before")
+    @classmethod
+    def empty_discogs_index(cls, value: object) -> object:
+        """Treat an empty optional index path as disabled."""
         return None if value == "" else value
 
     @field_validator("theaudiodb_api_key")
@@ -100,6 +107,8 @@ class Settings(BaseSettings):
             raise ValueError("MusicBrainz lookups require FP_MUSICBRAINZ_CONTACT")
         if self.theaudiodb_api_key is not None and not self.musicbrainz_enabled:
             raise ValueError("TheAudioDB lookups require MusicBrainz verification")
+        if self.discogs_index is not None and not self.musicbrainz_enabled:
+            raise ValueError("Discogs fallback requires MusicBrainz verification")
         if self.database_backend == "sqlite" and (
             self.postgres_dsn is not None or self.service_role != "all"
         ):

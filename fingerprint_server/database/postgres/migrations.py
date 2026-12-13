@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Protocol
 
 from fingerprint_server.database.codes import SUBMISSION_ERRORS, SubmissionState
 from fingerprint_server.database.logic import has_identifier
-from fingerprint_server.database.sqlite.migrations import MUSICBRAINZ_VERIFICATION_VERSION
+from fingerprint_server.database.sqlite.migrations import METADATA_VERIFICATION_VERSION
 from fingerprint_server.schemas import metadata_complete
 
 if TYPE_CHECKING:
@@ -26,6 +26,15 @@ class PostgresMigrationMixin(Protocol):
     pending_recheck_days: int
 
     def _set_state(self, db: Connection, key: str, value: str) -> None: ...
+
+    def _require_upgrade_locks(self, db: Connection) -> None:
+        for role in ("api", "worker"):
+            acquired = db.execute(
+                "SELECT pg_try_advisory_xact_lock(hashtextextended(%s,0)) AS acquired",
+                (f"fingerprint:{self.schema}:{role}",),
+            ).fetchone()
+            if acquired is None or not acquired["acquired"]:
+                raise RuntimeError("Stop all PostgreSQL API and worker processes before upgrading")
 
     def _migrate_submission_codes(self, db: Connection) -> None:
         marker = db.execute(
@@ -50,13 +59,7 @@ class PostgresMigrationMixin(Protocol):
             return
         if columns.get("state") != "text" or "state_raw" in columns:
             raise ValueError("Unrecognized PostgreSQL submission state layout")
-        for role in ("api", "worker"):
-            acquired = db.execute(
-                "SELECT pg_try_advisory_xact_lock(hashtextextended(%s,0)) AS acquired",
-                (f"fingerprint:{self.schema}:{role}",),
-            ).fetchone()
-            if acquired is None or not acquired["acquired"]:
-                raise RuntimeError("Stop all PostgreSQL API and worker processes before upgrading")
+        self._require_upgrade_locks(db)
         known = [state for state in SubmissionState if state != SubmissionState.UNKNOWN]
         cases = " ".join(f"WHEN '{state.name.lower()}' THEN {state.value}" for state in known)
         names = ",".join(f"'{state.name.lower()}'" for state in known)
@@ -74,14 +77,14 @@ class PostgresMigrationMixin(Protocol):
         if self.musicbrainz_enabled:
             db.execute(
                 "UPDATE reference_tracks SET publication_ready=0 WHERE verification_version!=%s",
-                (MUSICBRAINZ_VERIFICATION_VERSION,),
+                (METADATA_VERIFICATION_VERSION,),
             )
             rows = db.execute(
                 "SELECT s.id,s.document,s.state,t.metadata FROM submissions s "
                 "LEFT JOIN reference_tracks t ON t.reference_key=s.reference_id "
                 f"WHERE s.state={SubmissionState.PROCESSED} AND (s.reference_id IS NULL "
                 "OR coalesce(t.verification_version,0)!=%s)",
-                (MUSICBRAINZ_VERIFICATION_VERSION,),
+                (METADATA_VERIFICATION_VERSION,),
             ).fetchall()
             for row in rows:
                 try:

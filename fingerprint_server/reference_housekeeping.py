@@ -18,7 +18,7 @@ from fingerprint_server.database.logic import full_coverage
 from fingerprint_server.database.sqlite import Store
 from fingerprint_server.database.sqlite.documents import restore_document
 from fingerprint_server.database.sqlite.landmarks import delete_reference_landmarks
-from fingerprint_server.database.sqlite.migrations import MUSICBRAINZ_VERIFICATION_VERSION
+from fingerprint_server.database.sqlite.migrations import METADATA_VERIFICATION_VERSION
 from fingerprint_server.schemas import acoustic_reference_id, decode_submission
 
 if TYPE_CHECKING:
@@ -105,8 +105,8 @@ class ReferenceHousekeeping:
                         "AND (a.id>? OR (a.id=? AND b.id>?)) ORDER BY a.id,b.id LIMIT 1"
                     ),
                     (
-                        MUSICBRAINZ_VERIFICATION_VERSION,
-                        MUSICBRAINZ_VERIFICATION_VERSION,
+                        METADATA_VERIFICATION_VERSION,
+                        METADATA_VERIFICATION_VERSION,
                         cursor[0],
                         cursor[0],
                         cursor[1],
@@ -219,7 +219,7 @@ class ReferenceHousekeeping:
             or rows[0]["recording_key"] != rows[1]["recording_key"]
             or any(
                 not row["publication_ready"]
-                or row["verification_version"] != MUSICBRAINZ_VERIFICATION_VERSION
+                or row["verification_version"] != METADATA_VERIFICATION_VERSION
                 for row in rows
             )
         ):

@@ -54,7 +54,7 @@ def use_legacy_landmark_layout(db: sqlite3.Connection) -> None:
     for name in ("submission_document_insert_guard", "submission_document_update_guard"):
         db.execute(f"DROP TRIGGER IF EXISTS {name}")
     columns = {row[1] for row in db.execute("PRAGMA table_info(submissions)")}
-    for column in ("document_compressed", "document_bytes", "document_chars"):
+    for column in ("document_compressed", "document_bytes", "document_chars", "document_optimized"):
         if column in columns:
             db.execute(f"ALTER TABLE submissions DROP COLUMN {column}")
     db.execute("CREATE TEMP TABLE saved_landmarks AS SELECT * FROM landmarks")
@@ -71,6 +71,7 @@ def use_legacy_landmark_layout(db: sqlite3.Connection) -> None:
 
 def use_schema_twelve_landmark_layout(db: sqlite3.Connection) -> None:
     """Recreate the schema-11/12 reference index in a test fixture."""
+    db.execute("ALTER TABLE submissions DROP COLUMN document_optimized")
     db.execute("DROP TABLE landmark_reference_hashes")
     db.execute("CREATE INDEX landmark_postings_reference ON landmark_postings(reference_id)")
 

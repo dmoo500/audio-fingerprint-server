@@ -126,6 +126,71 @@ def test_postgres_hourly_sampling(store) -> None:
     assert_hourly_sampling(store)
 
 
+def test_postgres_upgrade_preserves_metadata_verification(store) -> None:
+    from fingerprint_server.database.postgres import FORMAT_VERSION
+    from fingerprint_server.database.postgres.postings import POSTINGS_VERSION
+
+    payload = document()
+    store.submit("existing", json.dumps(payload), 10)
+    store.finish("existing", "existing-ref", payload["metadata"], [], verified=True)
+    expected = store._format_version
+    with store.connect(write=True) as db:
+        db.execute(
+            "UPDATE migration_info SET format_version=%s",
+            (4 if expected == POSTINGS_VERSION else 3,),
+        )
+    with store.owner("api"), pytest.raises(RuntimeError, match="Stop all PostgreSQL"):
+        store.initialize()
+    with store.connect() as db:
+        assert db.execute("SELECT format_version FROM migration_info").fetchone()[
+            "format_version"
+        ] == (4 if expected == POSTINGS_VERSION else 3)
+    store.initialize()
+    with store.connect() as db:
+        assert db.execute("SELECT format_version FROM migration_info").fetchone()[
+            "format_version"
+        ] == (POSTINGS_VERSION if expected == POSTINGS_VERSION else FORMAT_VERSION)
+        row = db.execute(
+            "SELECT publication_ready,verification_version FROM reference_tracks "
+            "WHERE reference_key='existing-ref'"
+        ).fetchone()
+        assert (row["publication_ready"], row["verification_version"]) == (True, 1)
+
+
+def test_postgres_discogs_publication_requires_no_unverified_mbid(store) -> None:
+    payload = document()
+    payload["metadata"] = {
+        "title": "Title",
+        "artists": ["Artist"],
+        "album": "Album",
+        "duration": 12.0,
+    }
+    store.submit("candidate", json.dumps(payload), 10)
+    with pytest.raises(ValueError, match="unverified MusicBrainz"):
+        store.finish(
+            "candidate",
+            "reference",
+            {**payload["metadata"], "recording_mbid": MBID},
+            [],
+            verified=True,
+            allow_missing_identifier=True,
+        )
+    store.finish(
+        "candidate",
+        "reference",
+        payload["metadata"],
+        [],
+        verified=True,
+        allow_missing_identifier=True,
+    )
+    with store.connect() as db:
+        row = db.execute(
+            "SELECT publication_ready,recording_key FROM reference_tracks "
+            "WHERE reference_key='reference'"
+        ).fetchone()
+        assert (row["publication_ready"], row["recording_key"]) == (True, None)
+
+
 def test_postgres_shifted_subset_cleanup(store) -> None:
     partial, full = publish_pair(store)
     query = [(f"{n:020x}", n) for n in range(1, 5)]
@@ -297,7 +362,7 @@ def test_legacy_postgres_submission_codes_preserve_unknowns(
         reviews = db.execute("SELECT count(*) AS count FROM musicbrainz_reviews").fetchone()
         assert reviews["count"] == 1
         version = db.execute("SELECT format_version FROM migration_info").fetchone()
-        assert version["format_version"] == layout + 2
+        assert version["format_version"] == layout + 4
     admin = AdminData(configuration)
     rows = admin.read("submissions", {"state": {"eq": "~0"}})
     assert isinstance(rows, list) and [row["id"] for row in rows] == ["unknown"]

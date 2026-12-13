@@ -49,6 +49,7 @@ class StoreQueueMixin(SQLiteHousekeepingMixin, SQLiteDocumentMixin, Protocol):
                     result.pop("document_bytes"),
                 )
                 result.pop("document_chars")
+                result.pop("document_optimized")
                 result["state"] = decode_submission_state(result["state"], result.pop("state_raw"))
                 result["error"] = SUBMISSION_ERRORS.decode(result["error"])
                 return result
@@ -134,6 +135,7 @@ class StoreQueueMixin(SQLiteHousekeepingMixin, SQLiteDocumentMixin, Protocol):
                 result["document"], result.pop("document_compressed"), result.pop("document_bytes")
             )
             result.pop("document_chars")
+            result.pop("document_optimized")
             result["state"] = decode_submission_state(result["state"], result.pop("state_raw"))
             result["error"] = SUBMISSION_ERRORS.decode(result["error"])
             result["attempts"] += 1
@@ -197,13 +199,21 @@ class StoreQueueMixin(SQLiteHousekeepingMixin, SQLiteDocumentMixin, Protocol):
         metadata: dict[str, Any],
         fingerprints: list[tuple[str, int]],
         verified: bool = False,
+        *,
+        allow_missing_identifier: bool = False,
     ) -> None:
         """Publish a validated reference and mark queue completion in one transaction."""
         from fingerprint_server.database import sqlite as _sqlite
 
         if self.musicbrainz_enabled and not verified:
             raise ValueError("MusicBrainz verification is required to publish")
-        if not _sqlite.metadata_complete(metadata):
+        if allow_missing_identifier and not verified:
+            raise ValueError("Verified metadata is required without an identifier")
+        if allow_missing_identifier and metadata.get("recording_mbid"):
+            raise ValueError("An unverified MusicBrainz recording ID cannot be published")
+        if not _sqlite.metadata_complete(
+            metadata, allow_missing_identifier=allow_missing_identifier
+        ):
             self.pending_metadata(submission_id)
             return
         recording_key = None
@@ -219,7 +229,7 @@ class StoreQueueMixin(SQLiteHousekeepingMixin, SQLiteDocumentMixin, Protocol):
                     reference_id,
                     _sqlite.json.dumps(metadata),
                     _sqlite.time.time(),
-                    _sqlite.MUSICBRAINZ_VERIFICATION_VERSION if verified else 0,
+                    _sqlite.METADATA_VERIFICATION_VERSION if verified else 0,
                     recording_key,
                 ),
             )
@@ -240,7 +250,7 @@ class StoreQueueMixin(SQLiteHousekeepingMixin, SQLiteDocumentMixin, Protocol):
                     "WHERE reference_key=? AND publication_ready=0",
                     (
                         _sqlite.json.dumps(metadata),
-                        _sqlite.MUSICBRAINZ_VERIFICATION_VERSION if verified else 0,
+                        _sqlite.METADATA_VERIFICATION_VERSION if verified else 0,
                         recording_key,
                         reference_id,
                     ),

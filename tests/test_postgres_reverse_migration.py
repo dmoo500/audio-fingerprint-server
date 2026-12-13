@@ -5,6 +5,7 @@ import runpy
 import sqlite3
 import subprocess
 import sys
+import zlib
 from pathlib import Path
 
 import pytest
@@ -73,22 +74,38 @@ def test_compressed_submission_roundtrip(
         assert row == (raw, None)
 
 
-def test_schema_eleven_import_preserves_provenance(
-    source: Path, postgres, migration: dict, reverse: dict, tmp_path: Path
+@pytest.mark.parametrize("version", [11, 13])
+def test_legacy_import_preserves_provenance(
+    source: Path, postgres, migration: dict, reverse: dict, tmp_path: Path, version: int
 ) -> None:
     with sqlite3.connect(source) as db:
-        use_schema_twelve_landmark_layout(db)
-        db.execute("DROP TRIGGER submission_document_insert_guard")
-        db.execute("DROP TRIGGER submission_document_update_guard")
-        for column in ("document_compressed", "document_bytes", "document_chars"):
-            db.execute(f"ALTER TABLE submissions DROP COLUMN {column}")
-        db.execute("PRAGMA user_version=11")
+        if version == 11:
+            use_schema_twelve_landmark_layout(db)
+            db.execute("DROP TRIGGER submission_document_insert_guard")
+            db.execute("DROP TRIGGER submission_document_update_guard")
+            for column in ("document_compressed", "document_bytes", "document_chars"):
+                db.execute(f"ALTER TABLE submissions DROP COLUMN {column}")
+        else:
+            original = db.execute("SELECT document FROM submissions WHERE id='first'").fetchone()[0]
+            db.execute(
+                "UPDATE submissions SET document=json_remove(document,'$.fingerprints'),"
+                "document_compressed=?,document_bytes=?,document_chars=? WHERE id='first'",
+                (zlib.compress(original.encode()), len(original.encode()), len(original)),
+            )
+            db.execute("ALTER TABLE submissions DROP COLUMN document_optimized")
+        db.execute(f"PRAGMA user_version={version}")
     imported(source, postgres, migration)
     with postgres.transaction():
         postgres.execute("SET LOCAL search_path TO reverse_test,pg_catalog")
         assert (
-            postgres.execute("SELECT sqlite_schema_version FROM migration_info").fetchone()[0] == 11
+            postgres.execute("SELECT sqlite_schema_version FROM migration_info").fetchone()[0]
+            == version
         )
+        if version == 13:
+            assert (
+                postgres.execute("SELECT document FROM submissions WHERE id='first'").fetchone()[0]
+                == original
+            )
     output = tmp_path / "restored.db"
     reverse["export_sqlite"](postgres, "reverse_test", output)
     with sqlite3.connect(output) as db:
@@ -378,7 +395,7 @@ def test_existing_destination_and_unknown_format_are_rejected(
     assert not (tmp_path / "unsupported.db").exists()
 
 
-@pytest.mark.parametrize("version", [8, 9, 10])
+@pytest.mark.parametrize("version", [8, 9, 10, 13])
 def test_export_accepts_previous_sqlite_provenance(
     source: Path, postgres, migration: dict, reverse: dict, tmp_path: Path, version: int
 ) -> None:

@@ -1,14 +1,22 @@
 """Lossless storage for SQLite submission documents."""
 
+import base64
+import binascii
+import hashlib
+import json
 import logging
 import sqlite3
+import struct
 import zlib
 from contextlib import AbstractContextManager
 from typing import Protocol
 
+import zstandard
 from audio_fingerprint import MAX_DOCUMENT_BYTES
 
 LOGGER = logging.getLogger(__name__)
+ZSTD_MAGIC = b"FPZ1"
+ZSTD_HEADER = struct.Struct(">4sII32s")
 
 DOCUMENT_GUARDS = (
     """CREATE TRIGGER IF NOT EXISTS submission_document_insert_guard
@@ -52,13 +60,68 @@ def restore_document(document: str, compressed: bytes | None, size: int | None) 
     if size is None or size < 0 or size > MAX_DOCUMENT_BYTES:
         raise ValueError("Submission document has invalid uncompressed size")
     try:
-        decoder = zlib.decompressobj()
-        raw = decoder.decompress(compressed, size + 1)
-        if len(raw) != size or not decoder.eof or decoder.unused_data or decoder.unconsumed_tail:
+        if compressed.startswith(ZSTD_MAGIC):
+            if len(compressed) < ZSTD_HEADER.size:
+                raise ValueError("Submission document has invalid compressed content")
+            _, prefix_size, binary_size, checksum = ZSTD_HEADER.unpack_from(compressed)
+            frame = compressed[ZSTD_HEADER.size :]
+            frame_parameters = zstandard.get_frame_parameters(frame)
+            frame_size = frame_parameters.content_size
+            if (
+                frame_size > size
+                or frame_parameters.window_size > MAX_DOCUMENT_BYTES
+                or prefix_size + binary_size > frame_size
+            ):
+                raise ValueError("Submission document has invalid compressed content")
+            reconstructed_size = frame_size - binary_size + ((binary_size + 2) // 3) * 4
+            if reconstructed_size != size:
+                raise ValueError("Submission document has invalid compressed content")
+            payload = zstandard.ZstdDecompressor().decompress(frame, allow_extra_data=False)
+            raw = (
+                payload[:prefix_size]
+                + base64.b64encode(payload[prefix_size : prefix_size + binary_size])
+                + payload[prefix_size + binary_size :]
+                if binary_size
+                else payload
+            )
+        else:
+            decoder = zlib.decompressobj()
+            raw = decoder.decompress(compressed, size + 1)
+            if not decoder.eof or decoder.unused_data or decoder.unconsumed_tail:
+                raise ValueError("Submission document has invalid compressed content")
+        if len(raw) != size:
+            raise ValueError("Submission document has invalid compressed content")
+        if compressed.startswith(ZSTD_MAGIC) and hashlib.sha256(raw).digest() != checksum:
             raise ValueError("Submission document has invalid compressed content")
         return raw.decode("utf-8")
-    except (zlib.error, UnicodeDecodeError) as err:
+    except (zlib.error, zstandard.ZstdError, UnicodeDecodeError) as err:
         raise ValueError("Submission document has invalid compressed content") from err
+
+
+def _compress_document(raw: bytes) -> bytes:
+    document = json.loads(raw)
+    prefix_size = binary_size = 0
+    payload = raw
+    if isinstance(document, dict) and document.get("fingerprints_encoding") == (
+        "sha1-80-offset-delta-v1"
+    ):
+        fingerprints = document.get("fingerprints")
+        if isinstance(fingerprints, str) and fingerprints:
+            try:
+                encoded = fingerprints.encode("ascii")
+                packed = base64.b64decode(encoded, validate=True)
+            except (UnicodeEncodeError, binascii.Error):
+                LOGGER.warning(
+                    "Cannot split invalid fingerprint encoding; retaining whole document"
+                )
+            else:
+                if base64.b64encode(packed) == encoded and raw.count(encoded) == 1:
+                    prefix, suffix = raw.split(encoded, 1)
+                    prefix_size, binary_size = len(prefix), len(packed)
+                    payload = prefix + packed + suffix
+    return ZSTD_HEADER.pack(ZSTD_MAGIC, prefix_size, binary_size, hashlib.sha256(raw).digest()) + (
+        zstandard.ZstdCompressor(level=3, write_checksum=True).compress(payload)
+    )
 
 
 class SQLiteDocumentMixin(Protocol):
@@ -70,46 +133,82 @@ class SQLiteDocumentMixin(Protocol):
         """Compress one unchanged document after the cursor, or finish the current pass."""
         with self.connect() as db:
             row = db.execute(
-                "SELECT rowid,id,document FROM submissions "
-                "WHERE rowid>? AND document_compressed IS NULL ORDER BY rowid LIMIT 1",
+                "SELECT rowid,id,document,document_compressed,document_bytes,document_chars "
+                "FROM submissions WHERE rowid>? AND document_optimized=0 "
+                "ORDER BY rowid LIMIT 1",
                 (cursor,),
             ).fetchone()
             if row is None:
                 return None
-            rowid, submission_id, document = row
+            rowid, submission_id, projection, old_compressed, old_bytes, old_chars = row
+            try:
+                document = restore_document(projection, old_compressed, old_bytes)
+            except (TypeError, ValueError) as err:
+                LOGGER.warning("Cannot compress submission %s: %s", submission_id, err)
+                return rowid
             if not isinstance(document, str):
                 LOGGER.warning("Cannot compress non-text submission %s", submission_id)
                 return rowid
             raw = document.encode("utf-8")
+            if old_compressed is not None and old_chars != len(document):
+                LOGGER.warning(
+                    "Cannot compress submission %s: invalid character count", submission_id
+                )
+                return rowid
             if len(raw) > MAX_DOCUMENT_BYTES:
                 LOGGER.warning("Cannot compress oversized submission %s", submission_id)
                 return rowid
             if not db.execute("SELECT json_valid(?)", (document,)).fetchone()[0]:
                 LOGGER.warning("Cannot compress invalid JSON submission %s", submission_id)
                 return rowid
-            projection, equivalent = db.execute(
-                "SELECT projected,"
-                " json_type(original,'$.metadata') IS json_type(projected,'$.metadata')"
-                " AND json_extract(original,'$.metadata') IS json_extract(projected,'$.metadata')"
-                " AND json_type(original,'$.windows') IS json_type(projected,'$.windows')"
-                " AND json_extract(original,'$.windows') IS json_extract(projected,'$.windows')"
-                " AND json_type(original,'$.format_id') IS json_type(projected,'$.format_id')"
-                " AND json_extract(original,'$.format_id') IS json_extract(projected,'$.format_id')"
-                " FROM (SELECT ? AS original,json_remove(?,'$.fingerprints') AS projected)",
-                (document, document),
-            ).fetchone()
-            if not equivalent:
-                LOGGER.warning("Cannot compress submission %s: projection differs", submission_id)
+            if old_compressed is None:
+                projection, equivalent = db.execute(
+                    "SELECT projected,"
+                    " json_type(original,'$.metadata') IS json_type(projected,'$.metadata')"
+                    " AND json_extract(original,'$.metadata')"
+                    " IS json_extract(projected,'$.metadata')"
+                    " AND json_type(original,'$.windows') IS json_type(projected,'$.windows')"
+                    " AND json_extract(original,'$.windows') IS json_extract(projected,'$.windows')"
+                    " AND json_type(original,'$.format_id') IS json_type(projected,'$.format_id')"
+                    " AND json_extract(original,'$.format_id')"
+                    " IS json_extract(projected,'$.format_id')"
+                    " FROM (SELECT ? AS original,json_remove(?,'$.fingerprints') AS projected)",
+                    (document, document),
+                ).fetchone()
+                if not equivalent:
+                    LOGGER.warning(
+                        "Cannot compress submission %s: projection differs", submission_id
+                    )
+                    return rowid
+            try:
+                compressed = _compress_document(raw)
+            except (ValueError, RecursionError) as err:
+                LOGGER.warning(
+                    "Cannot compress submission %s: %s", submission_id, type(err).__name__
+                )
                 return rowid
-            compressed = zlib.compress(raw)
-            if len(compressed) + len(projection.encode("utf-8")) >= len(raw):
+            if old_compressed is None and len(compressed) + len(projection.encode()) >= len(raw):
                 return rowid
+            if old_compressed is not None and len(compressed) >= len(old_compressed):
+                compressed = old_compressed
             if restore_document(projection, compressed, len(raw)) != document:
                 raise ValueError("Submission compression failed its round-trip check")
             db.execute("BEGIN IMMEDIATE")
             db.execute(
                 "UPDATE submissions SET document=?,document_compressed=?,document_bytes=?,"
-                "document_chars=? WHERE rowid=? AND document=? AND document_compressed IS NULL",
-                (projection, compressed, len(raw), len(document), rowid, document),
+                "document_chars=?,document_optimized=1 "
+                "WHERE rowid=? AND document=? AND document_compressed IS ? "
+                "AND document_bytes IS ? AND document_chars IS ? AND document_optimized=0",
+                (
+                    projection,
+                    compressed,
+                    len(raw),
+                    len(document),
+                    rowid,
+                    document if old_compressed is None else row[2],
+                    old_compressed,
+                    old_bytes,
+                    old_chars,
+                ),
             )
             return rowid

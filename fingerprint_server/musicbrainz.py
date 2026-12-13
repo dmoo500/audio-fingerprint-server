@@ -46,6 +46,10 @@ class _MetadataSearchUnresolved(VerificationPending):
     """A valid MusicBrainz metadata search found no unique candidate."""
 
 
+class MetadataNotFound(_MetadataSearchUnresolved):
+    """MusicBrainz did not find the supplied recording or matching metadata."""
+
+
 def _normalized_name(value: str) -> str:
     return "".join(char for char in unicodedata.normalize("NFKD", value.lower()) if char.isalnum())
 
@@ -277,7 +281,11 @@ class MusicBrainzService(MusicBrainzClient):
         )
 
     async def verify(
-        self, metadata: dict[str, Any], *, selected_mbid: str | None = None
+        self,
+        metadata: dict[str, Any],
+        *,
+        selected_mbid: str | None = None,
+        use_audiodb: bool = True,
     ) -> dict[str, Any]:
         """Verify supplied identifiers and fill only missing, unambiguous fields."""
         mbid = selected_mbid or metadata.get("recording_mbid")
@@ -294,6 +302,8 @@ class MusicBrainzService(MusicBrainzClient):
                 self.batch_recordings.pop(canonical, None)
             response = await self.lookup("recording", canonical)
             if response["status"] != "resolved":
+                if response["status"] == "not found" and not selected_mbid:
+                    raise MetadataNotFound("MusicBrainz recording not found")
                 raise VerificationPending(f"MusicBrainz recording {response['status']}")
             recording = response["recording"]
             if recording["id"] != canonical:
@@ -309,7 +319,7 @@ class MusicBrainzService(MusicBrainzClient):
                 if response["status"] != "not found":
                     raise VerificationPending(f"MusicBrainz ISRC {response['status']}")
                 if recording is None:
-                    recording = await self._resolve_metadata(metadata)
+                    recording = await self._resolve_metadata(metadata, use_audiodb=use_audiodb)
                 elif not await self._confirmed_recording_matches(recording, metadata):
                     raise VerificationPending("MusicBrainz ISRC not found; metadata unconfirmed")
                 LOGGER.info(
@@ -347,7 +357,7 @@ class MusicBrainzService(MusicBrainzClient):
             else:
                 recording = response["recordings"][0]
         if recording is None:
-            recording = await self._resolve_metadata(metadata)
+            recording = await self._resolve_metadata(metadata, use_audiodb=use_audiodb)
         assert recording is not None
         result = dict(metadata)
         for field in ("title", "artists", "album", "recording_mbid"):
@@ -360,12 +370,14 @@ class MusicBrainzService(MusicBrainzClient):
             result["isrc"] = isrcs[0]
         return result
 
-    async def _resolve_metadata(self, metadata: dict[str, Any]) -> dict[str, Any]:
+    async def _resolve_metadata(
+        self, metadata: dict[str, Any], *, use_audiodb: bool = True
+    ) -> dict[str, Any]:
         """Resolve exactly one complete metadata candidate, then verify its recording lookup."""
         try:
             return await self._search_metadata(metadata)
-        except _MetadataSearchUnresolved:
-            if self.audiodb is None:
+        except _MetadataSearchUnresolved as err:
+            if self.audiodb is None or (not use_audiodb and isinstance(err, MetadataNotFound)):
                 raise
             album = metadata.get("album")
             title = metadata.get("title")
@@ -490,6 +502,8 @@ class MusicBrainzService(MusicBrainzClient):
             narrowed = await self.lookup("search_expanded", f"{query} AND dur:[{lower} TO {upper}]")
             if narrowed["status"] == "resolved" and narrowed["complete"]:
                 response = narrowed
+        if response["status"] == "not found" and response.get("complete") is True:
+            raise MetadataNotFound("MusicBrainz metadata search found no matching recording")
         if response["status"] != "resolved" or not response["complete"]:
             if (
                 response["status"] == "resolved"
@@ -506,9 +520,16 @@ class MusicBrainzService(MusicBrainzClient):
             if _metadata_matches(candidate, metadata, contextual=True)
         }
         if not candidates:
-            raise _MetadataSearchUnresolved(
-                "MusicBrainz metadata search found no matching recording"
-            )
+            if any(
+                not candidate.get("title")
+                or not candidate["artists"]
+                or not candidate.get("length")
+                for candidate in response["recordings"]
+            ):
+                raise _MetadataSearchUnresolved(
+                    "MusicBrainz metadata search has incomplete recordings"
+                )
+            raise MetadataNotFound("MusicBrainz metadata search found no matching recording")
         album = metadata.get("album")
         has_release_hint = bool(metadata.get("release_mbid") or metadata.get("release_group_mbid"))
         album_candidates = {

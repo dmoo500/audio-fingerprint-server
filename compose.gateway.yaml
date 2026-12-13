@@ -19,6 +19,7 @@ services:
       FP_MUSICBRAINZ_CONTACT: ${FP_MUSICBRAINZ_CONTACT:-}
       FP_MUSICBRAINZ_BASE_URL: ${FP_MUSICBRAINZ_BASE_URL:-https://musicbrainz.org/ws/2}
       FP_THEAUDIODB_API_KEY: ${FP_THEAUDIODB_API_KEY:-}
+      FP_DISCOGS_INDEX: ${FP_DISCOGS_INDEX:-}
     volumes:
       - fingerprints:/data
     networks:

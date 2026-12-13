@@ -1,5 +1,6 @@
 """TheAudioDB candidate searches remain subject to MusicBrainz verification."""
 
+import gzip
 import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
@@ -21,6 +22,7 @@ from test_musicbrainz_validation import (
 
 import fingerprint_server.audiodb as audiodb_module
 from fingerprint_server.audiodb import AudioDBClient, AudioDBUnavailable
+from fingerprint_server.discogs import build_index
 from fingerprint_server.musicbrainz import MusicBrainzService, RecordingReviewRequired
 from fingerprint_server.musicbrainz_errors import VerificationPending
 from fingerprint_server.worker import Worker
@@ -315,6 +317,70 @@ async def test_worker_publishes_only_after_musicbrainz_confirmation(tmp_path, mo
     assert json.loads(reference["metadata"])["recording_mbid"] == MBID
 
 
+@pytest.mark.parametrize("discogs_match", [True, False])
+async def test_worker_discogs_precedes_audiodb_without_disabling_it(
+    tmp_path, monkeypatch, discogs_match
+):
+    """A Discogs miss retains TheAudioDB's MusicBrainz-confirmed recovery."""
+    title = "Title" if discogs_match else "Different"
+    dump = tmp_path / "releases.xml.gz"
+    index = tmp_path / "discogs.sqlite"
+    dump.write_bytes(
+        gzip.compress(
+            (
+                "<releases><release><title>Album</title>"
+                "<artists><artist><name>Artist</name></artist></artists>"
+                f"<tracklist><track><title>{title}</title><duration>0:12</duration>"
+                "</track></tracklist></release></releases>"
+            ).encode()
+        )
+    )
+    build_index(dump, index)
+    store = online_store(tmp_path)
+    payload = document()
+    payload["metadata"] = {**METADATA, "album": "Album"}
+    store.submit("recover", json.dumps(payload), 10)
+    session = session_for({"track": [track()]})
+    configuration = online_settings(tmp_path).model_copy(
+        update={"theaudiodb_api_key": SecretStr("123"), "discogs_index": index}
+    )
+
+    def reply(request):
+        if "/isrc/" in request.url.path:
+            return httpx.Response(404)
+        if "query" in request.url.params:
+            return httpx.Response(200, json={"count": 0, "offset": 0, "recordings": []})
+        return httpx.Response(200, json=candidate())
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(reply)) as client:
+        worker = Worker(store, configuration, client, session)
+        monkeypatch.setattr(worker.musicbrainz, "_wait_until", AsyncMock())
+        row = await run_until_idle(worker, store, "recover")
+    assert row["state"] == "processed"
+    assert session.get.call_count == (0 if discogs_match else 1)
+
+
+async def test_incomplete_musicbrainz_search_still_uses_audiodb(tmp_path, monkeypatch):
+    """Enabling Discogs does not change recovery of incomplete MusicBrainz searches."""
+    store = online_store(tmp_path)
+    payload = document()
+    payload["metadata"] = {**METADATA, "album": "Album"}
+    store.submit("recover", json.dumps(payload), 10)
+    session = session_for({"track": [track()]})
+    configuration = online_settings(tmp_path).model_copy(
+        update={
+            "theaudiodb_api_key": SecretStr("123"),
+            "discogs_index": tmp_path / "missing.sqlite",
+        }
+    )
+    async with httpx.AsyncClient(transport=httpx.MockTransport(musicbrainz_reply)) as client:
+        worker = Worker(store, configuration, client, session)
+        monkeypatch.setattr(worker.musicbrainz, "_wait_until", AsyncMock())
+        row = await run_until_idle(worker, store, "recover")
+    assert row["state"] == "processed"
+    assert session.get.call_count == 1
+
+
 async def test_worker_keeps_rate_limited_submission_pending(tmp_path, monkeypatch):
     store = online_store(tmp_path)
     payload = document()
@@ -372,6 +438,6 @@ def test_optional_key_requires_musicbrainz_and_is_not_represented(tmp_path):
         tmp_path,
         musicbrainz_enabled=True,
         musicbrainz_contact="test@example.invalid",
-        theaudiodb_api_key=SecretStr("123"),
+        theaudiodb_api_key=SecretStr("98765432109"),
     )
-    assert "123" not in repr(configuration)
+    assert "98765432109" not in repr(configuration)

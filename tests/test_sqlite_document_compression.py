@@ -1,9 +1,11 @@
 """Verify lossless background compression of SQLite submission documents."""
 
 import asyncio
+import base64
 import json
 import sqlite3
 import threading
+import time
 import zlib
 from contextlib import contextmanager
 from pathlib import Path
@@ -11,15 +13,117 @@ from pathlib import Path
 import httpx
 import pytest
 from audio_fingerprint import FORMAT_ID, SAMPLE_RATE
+from audio_fingerprint.codec import encode_document
 from test_server import settings
 
 from fingerprint_server.database.codes import SubmissionState
 from fingerprint_server.database.sqlite import QueueFullError, Store
+from fingerprint_server.database.sqlite import documents as document_storage
 from fingerprint_server.database.sqlite.documents import restore_document
+from fingerprint_server.database.sqlite.migrations import DB_SCHEMA_VERSION
 from fingerprint_server.schemas import acoustic_reference_id, decode_submission
 from fingerprint_server.worker import Worker
 
 MBID = "e9c2a2a3-4f4b-4b6a-9c31-3a8b2f3c7f10"
+
+
+def test_binary_compression_preserves_exact_json_and_rejects_damage() -> None:
+    encoded = base64.b64encode(bytes(range(256)) * 20).decode()
+    raw = (
+        ' { "fingerprints_encoding" : "sha1-80-offset-delta-v1", '
+        f'"fingerprints" : "{encoded}", "metadata": {{"title":"é"}} }} \n'
+    )
+    compressed = document_storage._compress_document(raw.encode())
+    assert restore_document("{}", compressed, len(raw.encode())) == raw
+    header = document_storage.ZSTD_HEADER
+    magic, prefix, binary, digest = header.unpack_from(compressed)
+    assert binary > 0
+    bad_header = header.pack(magic, prefix + 1, binary, digest) + compressed[header.size :]
+    for damaged in (bad_header, compressed[:-1], compressed + b"extra"):
+        with pytest.raises(ValueError, match="invalid compressed content"):
+            restore_document("{}", damaged, len(raw.encode()))
+    with pytest.raises(ValueError, match="invalid compressed content"):
+        restore_document("{}", compressed, len(raw.encode()) - 1)
+
+
+def test_noncanonical_base64_is_preserved_without_field_conversion() -> None:
+    raw = (
+        '{"fingerprints_encoding":"sha1-80-offset-delta-v1",'
+        '"fingerprints":"\\/\\/8=","metadata":{"title":"\\\\u00e9"}}'
+    )
+    compressed = document_storage._compress_document(raw.encode())
+    assert document_storage.ZSTD_HEADER.unpack_from(compressed)[2] == 0
+    assert restore_document("{}", compressed, len(raw.encode())) == raw
+
+
+def test_schema_thirteen_upgrade_and_background_conversion(tmp_path: Path) -> None:
+    store = Store(tmp_path / "store.db")
+    store.initialize()
+    raw = json.dumps(encode_document(json.loads(submission())), ensure_ascii=False)
+    store.submit("item", raw, 10)
+    with store.connect() as db:
+        db.execute(
+            "UPDATE submissions SET document=json_remove(document,'$.fingerprints'),"
+            "document_compressed=?,document_bytes=?,document_chars=? WHERE id='item'",
+            (zlib.compress(raw.encode()), len(raw.encode()), len(raw)),
+        )
+        db.execute("ALTER TABLE submissions DROP COLUMN document_optimized")
+        db.execute("PRAGMA user_version=13")
+    store.initialize()
+    backup = next(tmp_path.glob("*.pre-v13-*.bak"))
+    with sqlite3.connect(backup) as db:
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 13
+    assert store.compress_next_document(0) == 1
+    assert store.compress_next_document(0) is None
+    with store.connect() as db:
+        row = db.execute(
+            "SELECT document,document_compressed,document_bytes,document_optimized FROM submissions"
+        ).fetchone()
+        assert row["document_optimized"] == 1
+        assert row["document_compressed"].startswith(document_storage.ZSTD_MAGIC)
+        assert (
+            restore_document(row["document"], row["document_compressed"], row["document_bytes"])
+            == raw
+        )
+    assert store.claim()["document"] == raw
+
+
+def test_concurrent_recompression_does_not_overwrite_new_document(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = Store(tmp_path / "store.db")
+    store.initialize()
+    raw = submission()
+    changed = raw.replace("Synthetic", "Changed")
+    store.submit("item", raw, 10)
+    with store.connect() as db:
+        db.execute(
+            "UPDATE submissions SET document=json_remove(document,'$.fingerprints'),"
+            "document_compressed=?,document_bytes=?,document_chars=? WHERE id='item'",
+            (zlib.compress(raw.encode()), len(raw.encode()), len(raw)),
+        )
+    original = document_storage._compress_document
+
+    def update_during_compression(data: bytes) -> bytes:
+        with store.connect() as db:
+            db.execute(
+                "UPDATE submissions SET document=json_remove(?,'$.fingerprints'),"
+                "document_compressed=?,document_bytes=?,document_chars=? WHERE id='item'",
+                (changed, zlib.compress(changed.encode()), len(changed.encode()), len(changed)),
+            )
+        return original(data)
+
+    monkeypatch.setattr(document_storage, "_compress_document", update_during_compression)
+    assert store.compress_next_document(0) == 1
+    with store.connect() as db:
+        row = db.execute(
+            "SELECT document,document_compressed,document_bytes,document_optimized FROM submissions"
+        ).fetchone()
+        assert row["document_optimized"] == 0
+        assert (
+            restore_document(row["document"], row["document_compressed"], row["document_bytes"])
+            == changed
+        )
 
 
 def submission() -> str:
@@ -104,14 +208,14 @@ def test_concurrent_document_update_is_not_overwritten(
     raw = submission()
     changed = raw.replace("Synthetic", "Changed")
     store.submit("item", raw, 10)
-    original = zlib.compress
+    original = document_storage._compress_document
 
     def update_during_compression(data: bytes) -> bytes:
         with store.connect() as db:
             db.execute("UPDATE submissions SET document=? WHERE id='item'", (changed,))
         return original(data)
 
-    monkeypatch.setattr(zlib, "compress", update_during_compression)
+    monkeypatch.setattr(document_storage, "_compress_document", update_during_compression)
     assert store.compress_next_document(0) == 1
     with store.connect() as db:
         row = db.execute(
@@ -176,7 +280,7 @@ def test_schema_eleven_upgrade_keeps_documents_and_creates_backup(tmp_path: Path
         assert db.execute("PRAGMA user_version").fetchone()[0] == 11
         assert db.execute("SELECT document FROM submissions").fetchone()[0] == raw
     with store.connect() as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 13
+        assert db.execute("PRAGMA user_version").fetchone()[0] == DB_SCHEMA_VERSION
         row = db.execute("SELECT document,document_compressed FROM submissions").fetchone()
         assert row["document"] == raw and row["document_compressed"] is None
     assert store.compress_next_document(0) == 1
@@ -264,3 +368,54 @@ async def test_worker_compresses_in_idle_without_musicbrainz(tmp_path: Path) -> 
                 await task
     with store.connect() as db:
         assert db.execute("SELECT document_compressed IS NOT NULL FROM submissions").fetchone()[0]
+
+
+async def test_worker_compresses_during_musicbrainz_cooldown_without_claiming(
+    tmp_path: Path,
+) -> None:
+    config = settings(
+        tmp_path, musicbrainz_enabled=True, musicbrainz_contact="test@example.invalid"
+    )
+    store = Store(config.database)
+    store.initialize()
+    parsed = decode_submission(submission())
+    store.submit("processed", submission(), 10)
+    store.finish(
+        "processed",
+        acoustic_reference_id(parsed),
+        parsed.metadata.model_dump(exclude_none=True),
+        parsed.fingerprints,
+    )
+    store.submit("queued", submission(), 10)
+    done = threading.Event()
+    original = store.compress_next_document
+
+    def checked(cursor: int) -> int | None:
+        result = original(cursor)
+        done.set()
+        return result
+
+    def unexpected_request(_request: httpx.Request) -> httpx.Response:
+        raise AssertionError("MusicBrainz request during cooldown")
+
+    store.compress_next_document = checked
+    async with httpx.AsyncClient(transport=httpx.MockTransport(unexpected_request)) as client:
+        worker = Worker(store, config, client)
+        worker.musicbrainz.cooldown_until = time.monotonic() + 10
+        worker._document_check_due = 0
+        task = asyncio.create_task(worker.run())
+        try:
+            assert await asyncio.to_thread(done.wait, 3)
+            assert not task.done()
+            assert store.get_submission("queued")["state"] == "queued"
+        finally:
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+    with store.connect() as db:
+        assert (
+            db.execute(
+                "SELECT document_optimized FROM submissions WHERE id='processed'"
+            ).fetchone()[0]
+            == 1
+        )

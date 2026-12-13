@@ -18,6 +18,7 @@ from fingerprint_server.async_utils import run_sync
 from fingerprint_server.audiodb import AudioDBClient, AudioDBUnavailable
 from fingerprint_server.database import Storage
 from fingerprint_server.database.sqlite import Store
+from fingerprint_server.discogs import DiscogsUnavailable, verify_metadata
 from fingerprint_server.musicbrainz import (
     EnrichmentError,
     MissingIdentifierVerification,
@@ -80,7 +81,7 @@ class Worker:
         await run_sync(self.artwork.queue.initialize)
         while True:
             self.wakeup.clear()
-            await self.musicbrainz.wait_for_cooldown()
+            await self._wait_for_musicbrainz_cooldown()
             if self.settings.musicbrainz_enabled:
                 await self.artwork.process_one()
             if pending_ids is None and self.settings.musicbrainz_enabled:
@@ -123,13 +124,7 @@ class Worker:
                     self._cache_cleanup_due = time.monotonic() + (5 if cache_cursor else 86400)
                     continue
                 if isinstance(self.store, Store) and time.monotonic() >= self._document_check_due:
-                    document_cursor = await run_sync(
-                        self.store.compress_next_document, self._document_cursor
-                    )
-                    self._document_cursor = document_cursor or 0
-                    self._document_check_due = time.monotonic() + (
-                        5 if document_cursor is not None else 86400
-                    )
+                    await self._compress_next_document(self.store)
                     continue
                 if self.settings.musicbrainz_enabled and not self.wakeup.is_set():
                     await self.artwork.process_one(prewarm=True)
@@ -158,6 +153,7 @@ class Worker:
                 )
             self.musicbrainz.lookup_call = "-"
             review = None
+            discogs_verified = False
             try:
                 submission = await run_sync(decode_submission, row["document"])
                 metadata = submission.metadata.model_dump(exclude_none=True)
@@ -222,10 +218,19 @@ class Worker:
                         raise UnresolvableVerification(
                             "Selected MusicBrainz recording conflicts with retained metadata"
                         )
-                    metadata = await self.musicbrainz.verify(metadata, selected_mbid=selected_mbid)
+                    unconfirmed_mbid = metadata.get("recording_mbid")
+                    metadata, discogs_verified = await verify_metadata(
+                        self.musicbrainz, self.settings.discogs_index, metadata, selected_mbid
+                    )
+                    if discogs_verified and unconfirmed_mbid:
+                        LOGGER.info(
+                            "Submission %s MusicBrainz recording ID remains unconfirmed", row["id"]
+                        )
                     for key in ("title", "artists", "album", "duration", "isrc", "recording_mbid"):
                         value = old.get(key)
-                        if self._present(value):
+                        if self._present(value) and not (
+                            discogs_verified and key == "recording_mbid"
+                        ):
                             metadata[key] = value
                     validated = submission.model_dump()
                     validated["metadata"] = metadata
@@ -236,14 +241,16 @@ class Worker:
                             "Enriched metadata conflicts with fingerprint coverage"
                         ) from err
                     for key, value in old.items():
-                        if key not in validated["metadata"]:
+                        if key not in validated["metadata"] and not (
+                            discogs_verified and key == "recording_mbid"
+                        ):
                             metadata[key] = value
                 metadata.pop("release_mbid", None)
                 metadata.pop("release_group_mbid", None)
                 metadata.pop("album_barcode", None)
                 metadata.pop("disc_number", None)
                 metadata.pop("track_number", None)
-                if not metadata_complete(metadata):
+                if not metadata_complete(metadata, allow_missing_identifier=discogs_verified):
                     reason = "Incomplete metadata"
                     if self.settings.musicbrainz_enabled:
                         missing = [
@@ -259,11 +266,23 @@ class Worker:
                             row, reason, completed_check=self.settings.musicbrainz_enabled
                         )
                     continue
-                await run_sync(self.publish, row["id"], submission, metadata, row["reference_id"])
+                await run_sync(
+                    self.publish,
+                    row["id"],
+                    submission,
+                    metadata,
+                    row["reference_id"],
+                    discogs_verified=discogs_verified,
+                )
                 if self.settings.musicbrainz_enabled:
                     PUBLICATION_LOGGER.info(
-                        "Submission %s verified with MusicBrainz and published", row["id"]
+                        "Submission %s verified with %s and published",
+                        row["id"],
+                        "Discogs" if discogs_verified else "MusicBrainz",
                     )
+            except DiscogsUnavailable as err:
+                LOGGER.warning("Submission %s Discogs lookup deferred: %s", row["id"], err)
+                await run_sync(self.store.defer_pending_recheck, row["id"], str(err), 300)
             except AudioDBUnavailable as err:
                 LOGGER.warning("Submission %s TheAudioDB lookup deferred: %s", row["id"], err)
                 await run_sync(self.store.defer_pending_recheck, row["id"], str(err), err.delay)
@@ -384,6 +403,8 @@ class Worker:
         submission: Submission,
         metadata: dict[str, Any],
         reference_id: str | None = None,
+        *,
+        discogs_verified: bool = False,
     ) -> None:
         """Deduplicate exact acoustic references without overwriting conflicting metadata."""
         self.store.finish(
@@ -392,7 +413,26 @@ class Worker:
             metadata,
             submission.fingerprints,
             verified=self.settings.musicbrainz_enabled,
+            allow_missing_identifier=discogs_verified,
         )
+
+    async def _wait_for_musicbrainz_cooldown(self) -> None:
+        if not isinstance(self.store, Store):
+            await self.musicbrainz.wait_for_cooldown()
+            return
+        while True:
+            timeout = max(0.1, self._document_check_due - time.monotonic())
+            try:
+                await asyncio.wait_for(self.musicbrainz.wait_for_cooldown(), timeout)
+            except TimeoutError:
+                await self._compress_next_document(self.store)
+            else:
+                return
+
+    async def _compress_next_document(self, store: Store) -> None:
+        cursor = await run_sync(store.compress_next_document, self._document_cursor)
+        self._document_cursor = cursor or 0
+        self._document_check_due = time.monotonic() + (5 if cursor is not None else 86400)
 
     @staticmethod
     def _present(value: Any) -> bool:
