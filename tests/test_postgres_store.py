@@ -638,6 +638,15 @@ def test_retries_cache_manual_pass_and_deadline(store) -> None:
     assert not store.delete_submission("first")
 
 
+def test_discogs_recheck_generation_is_idempotent(store) -> None:
+    assert store.request_discogs_recheck("first")
+    assert store.take_pending_recheck() == []
+    assert store.request_discogs_recheck("second")
+    assert store.take_pending_recheck() == []
+    assert not store.request_discogs_recheck("first")
+    assert store.take_pending_recheck() is None
+
+
 def test_worker_ownership_recovery_and_fencing(store, configuration) -> None:
     from fingerprint_server.database.postgres import PostgresStore
 

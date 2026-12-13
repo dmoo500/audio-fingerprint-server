@@ -173,7 +173,7 @@ def test_v9_upgrade_preserves_cache_and_checks_foreign_keys(
         observed: list[int] = []
 
         def trace(statement: str) -> None:
-            if statement == "PRAGMA foreign_key_check":
+            if statement.startswith("PRAGMA foreign_key_check"):
                 observed.append(db.execute("PRAGMA cache_size").fetchone()[0])
 
         db.set_trace_callback(trace)
@@ -182,12 +182,12 @@ def test_v9_upgrade_preserves_cache_and_checks_foreign_keys(
                 initialize_database(db, path, create_backup=False)
         else:
             initialize_database(db, path, create_backup=False)
-        assert len(observed) == 1
+        assert observed
         page_size = db.execute("PRAGMA page_size").fetchone()[0]
         original_bytes = -cache_size * 1024 if cache_size < 0 else cache_size * page_size
-        actual = observed[0]
-        actual_bytes = -actual * 1024 if actual < 0 else actual * page_size
-        assert actual_bytes >= max(original_bytes, 64 * 1024 * 1024)
+        for actual in observed:
+            actual_bytes = -actual * 1024 if actual < 0 else actual * page_size
+            assert actual_bytes >= max(original_bytes, 64 * 1024 * 1024)
         assert db.execute("PRAGMA cache_size").fetchone()[0] == cache_size
         assert db.execute("PRAGMA foreign_keys").fetchone()[0] == 1
         assert db.execute("PRAGMA user_version").fetchone()[0] == (

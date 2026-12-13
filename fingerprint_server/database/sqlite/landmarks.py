@@ -1,10 +1,21 @@
 """Batch insertion and safe removal of SQLite landmark postings."""
 
+import itertools
 import logging
 import sqlite3
 from collections.abc import Iterable
 
-LANDMARK_SCHEMA = """
+from fingerprint_server.database.sqlite.reverse_index import (
+    REFERENCE_BLOCKS_TABLE,
+    ReverseIndexError,
+    add_reference_hash_ids,
+    build_reference_blocks,
+    iter_reference_pairs,
+    read_reference_hash_ids,
+    rebuild_reference_blocks,
+)
+
+LANDMARK_SCHEMA = f"""
 CREATE TABLE landmark_hashes (
     id INTEGER PRIMARY KEY,
     hash BLOB NOT NULL UNIQUE CHECK(typeof(hash)='blob' AND length(hash)=10)
@@ -14,11 +25,7 @@ CREATE TABLE landmark_postings (
     reference_id INTEGER NOT NULL REFERENCES reference_tracks(id),
     offset INTEGER NOT NULL, PRIMARY KEY(hash_id, reference_id, offset)
 ) WITHOUT ROWID;
-CREATE TABLE landmark_reference_hashes (
-    reference_id INTEGER NOT NULL REFERENCES reference_tracks(id),
-    hash_id INTEGER NOT NULL REFERENCES landmark_hashes(id),
-    PRIMARY KEY(reference_id, hash_id)
-) WITHOUT ROWID;
+{REFERENCE_BLOCKS_TABLE};
 CREATE VIEW landmarks AS
     SELECT h.hash,p.reference_id,p.offset
     FROM landmark_hashes h CROSS JOIN landmark_postings p ON p.hash_id=h.id;
@@ -27,8 +34,15 @@ CREATE VIEW landmarks AS
 LOGGER = logging.getLogger(__name__)
 
 
-def validate_landmark_dictionary(db: sqlite3.Connection, *, reverse_table: bool) -> None:
-    """Reject an incomplete or unrecognized dictionary layout."""
+def validate_landmark_dictionary(db: sqlite3.Connection, *, reverse_layout: str) -> None:
+    """
+    Reject an incomplete or unrecognized dictionary layout.
+
+    :param db: Connection to a schema 11 or newer database.
+    :param reverse_layout: ``"index"`` (11-12), ``"rows"`` (13-15) or ``"blocks"`` (16+).
+    """
+    if reverse_layout not in ("index", "rows", "blocks"):
+        raise ValueError("Unknown reverse landmark layout")
     expected_columns = {
         "landmark_hashes": {"id": "INTEGER", "hash": "BLOB"},
         "landmark_postings": {
@@ -37,10 +51,18 @@ def validate_landmark_dictionary(db: sqlite3.Connection, *, reverse_table: bool)
             "offset": "INTEGER",
         },
     }
-    if reverse_table:
+    if reverse_layout == "rows":
         expected_columns["landmark_reference_hashes"] = {
             "reference_id": "INTEGER",
             "hash_id": "INTEGER",
+        }
+    if reverse_layout == "blocks":
+        expected_columns["landmark_reference_blocks"] = {
+            "reference_id": "INTEGER",
+            "part": "INTEGER",
+            "parts": "INTEGER",
+            "hash_count": "INTEGER",
+            "payload": "BLOB",
         }
     columns = {}
     for table, expected in expected_columns.items():
@@ -64,7 +86,7 @@ def validate_landmark_dictionary(db: sqlite3.Connection, *, reverse_table: bool)
         == ["hash"]
         for index in db.execute("PRAGMA index_list(landmark_hashes)")
     )
-    reference_index = reverse_table or any(
+    reference_index = reverse_layout != "index" or any(
         not index[4]
         and [
             row[0]
@@ -78,7 +100,7 @@ def validate_landmark_dictionary(db: sqlite3.Connection, *, reverse_table: bool)
     foreign_keys = {
         (row[2], row[3], row[4]) for row in db.execute("PRAGMA foreign_key_list(landmark_postings)")
     }
-    if reverse_table and (
+    if reverse_layout == "rows" and (
         [columns["landmark_reference_hashes"][name][5] for name in ("reference_id", "hash_id")]
         != [1, 2]
         or {
@@ -91,6 +113,12 @@ def validate_landmark_dictionary(db: sqlite3.Connection, *, reverse_table: bool)
         }
     ):
         raise RuntimeError("Incomplete fingerprint landmark indexes or foreign keys")
+    if reverse_layout == "blocks":
+        sql = db.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='landmark_reference_blocks'"
+        ).fetchone()[0]
+        if " ".join(sql.split()) != " ".join(REFERENCE_BLOCKS_TABLE.split()):
+            raise RuntimeError("Unrecognized fingerprint reverse index blocks; refusing to migrate")
     if (
         not unique_hash
         or not reference_index
@@ -218,8 +246,62 @@ def migrate_reference_hashes(db: sqlite3.Connection) -> None:
     db.execute("DROP INDEX landmark_postings_reference")
 
 
-def insert_landmarks(db: sqlite3.Connection, rows: Iterable[tuple[bytes, int, int]]) -> None:
-    """Insert complete landmarks in the caller's transaction."""
+def migrate_reference_blocks(db: sqlite3.Connection) -> None:
+    """Replace the reference/hash rows with verified blocks in the caller's transaction."""
+    LOGGER.info("Checking the SQLite landmark reference/hash index against all postings")
+    db.execute(REFERENCE_BLOCKS_TABLE)
+    source = (
+        "SELECT reference_id,hash_id FROM landmark_reference_hashes ORDER BY reference_id,hash_id"
+    )
+    rows = db.execute("SELECT count(*) FROM landmark_reference_hashes").fetchone()[0]
+    postings, missing = db.execute(
+        "SELECT count(*),count(*) FILTER (WHERE NOT EXISTS ("
+        "SELECT 1 FROM landmark_reference_hashes r "
+        "WHERE r.reference_id=p.reference_id AND r.hash_id=p.hash_id)) "
+        "FROM (SELECT hash_id,reference_id FROM landmark_postings "
+        "GROUP BY hash_id,reference_id) p"
+    ).fetchone()
+    if rows == postings and not missing:
+        if db.execute("PRAGMA foreign_key_check(landmark_reference_hashes)").fetchone() is not None:
+            raise RuntimeError("Reference/hash index has orphaned entries; refusing to upgrade")
+        LOGGER.info("Building SQLite reference/hash blocks from %s entries", rows)
+        count = build_reference_blocks(db, source)
+        sentinel = (-1, -1)
+        for before, after in itertools.zip_longest(
+            db.execute(source), iter_reference_pairs(db), fillvalue=sentinel
+        ):
+            if tuple(before) != after:
+                raise RuntimeError("Reference/hash block verification failed; refusing to upgrade")
+    else:
+        LOGGER.warning(
+            "Reference/hash index differs from landmark postings (%s index entries, "
+            "%s posting pairs, %s missing pairs); "
+            "rebuilding it from the postings",
+            rows,
+            postings,
+            missing,
+        )
+        count = rebuild_reference_blocks(db)
+    if count != postings:
+        raise RuntimeError("Reference/hash block count mismatch; refusing to upgrade")
+    db.execute("DROP TABLE landmark_reference_hashes")
+    LOGGER.info("Verified %s SQLite reference/hash entries in blocks", count)
+
+
+def insert_landmarks(
+    db: sqlite3.Connection,
+    rows: Iterable[tuple[bytes, int, int]],
+    *,
+    reverse_index: bool = True,
+) -> None:
+    """
+    Insert complete landmarks in the caller's transaction.
+
+    :param db: Connection inside the caller's write transaction.
+    :param rows: Landmark hash, internal reference ID and offset triples.
+    :param reverse_index: Also update the reference/hash blocks. Bulk loaders that pass
+        ``False`` must call ``rebuild_reference_blocks`` before committing.
+    """
     db.execute(
         "CREATE TEMP TABLE incoming_landmarks ("
         "hash BLOB NOT NULL,reference_id INTEGER NOT NULL,offset INTEGER NOT NULL,"
@@ -232,37 +314,56 @@ def insert_landmarks(db: sqlite3.Connection, rows: Iterable[tuple[bytes, int, in
             "SELECT DISTINCT hash FROM incoming_landmarks WHERE true "
             "ON CONFLICT(hash) DO NOTHING"
         )
-        db.execute(
+        insert = (
             "INSERT INTO landmark_postings(hash_id,reference_id,offset) "
             "SELECT h.id,l.reference_id,l.offset FROM incoming_landmarks l "
             "CROSS JOIN landmark_hashes h ON h.hash=l.hash"
         )
-        db.execute(
-            "INSERT INTO landmark_reference_hashes(reference_id,hash_id) "
-            "SELECT l.reference_id,h.id FROM "
-            "(SELECT DISTINCT hash,reference_id FROM incoming_landmarks) l "
-            "CROSS JOIN landmark_hashes h ON h.hash=l.hash WHERE true "
-            "ON CONFLICT(reference_id,hash_id) DO NOTHING"
-        )
+        if reverse_index:
+            # RETURNING reuses the dictionary join instead of resolving every hash twice.
+            pairs = sorted(set(map(tuple, db.execute(f"{insert} RETURNING reference_id,hash_id"))))
+            add_reference_hash_ids(db, pairs)
+        else:
+            db.execute(insert)
     finally:
         db.execute("DROP TABLE incoming_landmarks")
 
 
 def delete_reference_landmarks(db: sqlite3.Connection, reference_id: int) -> int:
-    """Delete a reference's postings and dictionary entries no longer used."""
+    """
+    Delete a reference's postings and dictionary entries no longer used.
+
+    Raises ``ReverseIndexError`` without deleting anything if the reference's blocks are
+    missing, damaged or name a hash the reference has no posting for.
+    """
+    hash_ids = read_reference_hash_ids(db, reference_id)
+    if (
+        not hash_ids
+        and db.execute(
+            "SELECT 1 FROM landmark_postings WHERE reference_id=? LIMIT 1", (reference_id,)
+        ).fetchone()
+    ):
+        raise ReverseIndexError(f"Reverse index of reference {reference_id} has missing blocks")
     db.execute("CREATE TEMP TABLE removed_hashes(id INTEGER PRIMARY KEY)")
     try:
-        db.execute(
-            "INSERT INTO removed_hashes SELECT hash_id FROM landmark_reference_hashes "
-            "WHERE reference_id=?",
-            (reference_id,),
-        )
+        db.executemany("INSERT INTO removed_hashes VALUES(?)", ((value,) for value in hash_ids))
+        if (
+            db.execute(
+                "SELECT 1 FROM removed_hashes r WHERE NOT EXISTS (SELECT 1 FROM "
+                "landmark_postings p WHERE p.hash_id=r.id AND p.reference_id=?) LIMIT 1",
+                (reference_id,),
+            ).fetchone()
+            is not None
+        ):
+            raise ReverseIndexError(
+                f"Reverse index of reference {reference_id} names missing postings"
+            )
         count = db.execute(
             "DELETE FROM landmark_postings WHERE reference_id=? "
             "AND hash_id IN (SELECT id FROM removed_hashes)",
             (reference_id,),
         ).rowcount
-        db.execute("DELETE FROM landmark_reference_hashes WHERE reference_id=?", (reference_id,))
+        db.execute("DELETE FROM landmark_reference_blocks WHERE reference_id=?", (reference_id,))
         db.execute(
             "DELETE FROM landmark_hashes WHERE id IN (SELECT id FROM removed_hashes) "
             "AND NOT EXISTS (SELECT 1 FROM landmark_postings p WHERE p.hash_id=landmark_hashes.id)"

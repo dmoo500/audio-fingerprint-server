@@ -60,6 +60,7 @@ def use_legacy_landmark_layout(db: sqlite3.Connection) -> None:
     db.execute("CREATE TEMP TABLE saved_landmarks AS SELECT * FROM landmarks")
     db.execute("DROP VIEW landmarks")
     db.execute("DROP TABLE IF EXISTS landmark_reference_hashes")
+    db.execute("DROP TABLE IF EXISTS landmark_reference_blocks")
     db.execute("DROP TABLE landmark_postings")
     db.execute("DROP TABLE landmark_hashes")
     for statement in LEGACY_LANDMARK_SCHEMA.split(";"):
@@ -72,8 +73,23 @@ def use_legacy_landmark_layout(db: sqlite3.Connection) -> None:
 def use_schema_twelve_landmark_layout(db: sqlite3.Connection) -> None:
     """Recreate the schema-11/12 reference index in a test fixture."""
     db.execute("ALTER TABLE submissions DROP COLUMN document_optimized")
-    db.execute("DROP TABLE landmark_reference_hashes")
+    db.execute("DROP TABLE landmark_reference_blocks")
     db.execute("CREATE INDEX landmark_postings_reference ON landmark_postings(reference_id)")
+
+
+def use_schema_fifteen_reverse_layout(db: sqlite3.Connection) -> None:
+    """Recreate the schema-13 to 15 reference/hash rows in a test fixture."""
+    db.execute(
+        "CREATE TABLE landmark_reference_hashes ("
+        "reference_id INTEGER NOT NULL REFERENCES reference_tracks(id),"
+        "hash_id INTEGER NOT NULL REFERENCES landmark_hashes(id),"
+        "PRIMARY KEY(reference_id,hash_id)) WITHOUT ROWID"
+    )
+    db.execute(
+        "INSERT INTO landmark_reference_hashes "
+        "SELECT DISTINCT reference_id,hash_id FROM landmark_postings"
+    )
+    db.execute("DROP TABLE landmark_reference_blocks")
 
 
 def metadata() -> dict[str, Any]:

@@ -8,6 +8,54 @@ from html import escape
 from pathlib import Path
 
 
+def split_sqlite(chart: dict) -> list[dict]:
+    """Split SQLite snapshots into groups of ten measured points."""
+    snapshots = chart["snapshots"]
+    measured = [point for point in snapshots if point.get("size_basis") != "estimate"]
+    groups = []
+    for offset in range(0, len(measured), 10):
+        labels = {point["label"] for point in measured[offset : offset + 10]}
+        points = [
+            point
+            for point in snapshots
+            if point["label"] in labels or point.get("estimated_from") in labels
+        ]
+        included = {point["label"] for point in points}
+        first = snapshots.index(points[0])
+        initial_schema = chart["initial_schema"]
+        changes = {change["after"]: change for change in chart.get("schema_changes", [])}
+        for point in snapshots[:first]:
+            if point["label"] in changes:
+                initial_schema = changes[point["label"]]["label"]
+        details = ["Occupied pages"]
+        if any(point.get("size_basis") == "estimate" for point in points):
+            details.append("E = estimated")
+        if any(point.get("size_basis") == "file" for point in points):
+            details.append("snapshot 5 is file size")
+        details.append("excludes WAL")
+        group = {
+            **chart,
+            "title": f"{chart['title']} - snapshots {offset + 1}-{offset + 10}",
+            "subtitle": "; ".join(details),
+            "output": chart["output"]
+            if not offset
+            else f"sqlite-db-growth-{offset + 1}-{offset + 10}.svg",
+            "initial_schema": initial_schema,
+            "snapshots": points,
+            "schema_changes": [
+                change
+                for change in chart.get("schema_changes", [])
+                if change["after"] in included and change["after"] != points[-1]["label"]
+            ],
+            "comparisons": [
+                item for item in chart.get("comparisons", []) if item["point"] in labels
+            ],
+            "estimates": [item for item in chart.get("estimates", []) if item["point"] in labels],
+        }
+        groups.append(group)
+    return groups
+
+
 def render(chart: dict) -> str:
     """Render a labeled multi-scale chart without inferring unmeasured data."""
     snapshots = chart["snapshots"]
@@ -255,5 +303,5 @@ def render(chart: dict) -> str:
 if __name__ == "__main__":
     docs = Path(__file__).resolve().parents[1] / "docs"
     charts = json.loads((docs / "database-growth.json").read_text())
-    for chart in charts.values():
+    for chart in [*split_sqlite(charts["sqlite"]), charts["psql"]]:
         (docs / chart["output"]).write_text(render(chart))

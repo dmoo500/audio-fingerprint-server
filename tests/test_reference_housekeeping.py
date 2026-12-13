@@ -15,6 +15,7 @@ from fingerprint_server.artwork_store import ArtworkStore
 from fingerprint_server.database import Storage
 from fingerprint_server.database.codes import SubmissionState
 from fingerprint_server.database.sqlite import Store
+from fingerprint_server.database.sqlite.reverse_index import ReverseIndexError
 from fingerprint_server.reference_housekeeping import ReferenceHousekeeping, contained_offset
 from fingerprint_server.schemas import acoustic_reference_id, decode_submission
 from fingerprint_server.worker import Worker
@@ -104,6 +105,7 @@ def test_shifted_subset_cleanup_preserves_match_and_full_reference(tmp_path: Pat
         "unlinked",
         "pending",
         "artwork",
+        "damaged_reverse_index",
     ],
 )
 def test_unsafe_or_incomplete_pair_is_retained(tmp_path: Path, condition: str) -> None:
@@ -129,6 +131,16 @@ def test_unsafe_or_incomplete_pair_is_retained(tmp_path: Path, condition: str) -
             db.execute(
                 "UPDATE submissions SET state=? WHERE id='partial'",
                 (SubmissionState.PENDING_METADATA,),
+            )
+        elif condition == "damaged_reverse_index":
+            reference, payload = db.execute(
+                "SELECT b.reference_id,b.payload FROM landmark_reference_blocks b "
+                "JOIN reference_tracks r ON r.id=b.reference_id WHERE r.reference_key=?",
+                (partial,),
+            ).fetchone()
+            db.execute(
+                "UPDATE landmark_reference_blocks SET payload=? WHERE reference_id=?",
+                (payload[:-1] + bytes([payload[-1] ^ 1]), reference),
             )
         elif condition == "artwork":
             db.execute(
@@ -162,6 +174,27 @@ def test_cleanup_rolls_back_if_reference_deletion_fails(tmp_path: Path) -> None:
         )
     with pytest.raises(sqlite3.IntegrityError, match="simulated failure"):
         ReferenceHousekeeping(store).check_next((0, 0))
+    assert store.get_submission("partial")["reference_id"] == partial
+    with store.connect() as db:
+        assert db.execute("SELECT count(*) FROM reference_tracks").fetchone()[0] == 2
+        assert db.execute("SELECT count(*) FROM landmarks").fetchone()[0] == 9
+
+
+def test_cleanup_rolls_back_if_reverse_index_fails_during_deletion(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    store = Store(tmp_path / "references.db", True)
+    store.initialize()
+    partial, _ = publish_pair(store)
+
+    def fail_delete(db: sqlite3.Connection, reference_id: int) -> int:
+        raise ReverseIndexError("simulated damaged block")
+
+    monkeypatch.setattr(
+        "fingerprint_server.reference_housekeeping.delete_reference_landmarks", fail_delete
+    )
+    assert ReferenceHousekeeping(store).check_next((0, 0)) == (1, 2)
+    assert "damaged reverse index" in caplog.text
     assert store.get_submission("partial")["reference_id"] == partial
     with store.connect() as db:
         assert db.execute("SELECT count(*) FROM reference_tracks").fetchone()[0] == 2

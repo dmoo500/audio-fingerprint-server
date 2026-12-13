@@ -147,6 +147,19 @@ class PostgresStoreQueueMixin(Protocol):
         with self.connect(write=True) as db:
             self._set_state(db, "manual_pending_recheck", "1")
 
+    def request_discogs_recheck(self, generation: str) -> bool:
+        """Request a pending pass once for a Discogs dump."""
+        with self.connect(write=True) as db:
+            row = db.execute(
+                "INSERT INTO service_state(key,value) VALUES(%s,'1') "
+                "ON CONFLICT(key) DO NOTHING RETURNING key",
+                (f"discogs_recheck:{generation}",),
+            ).fetchone()
+            if row is None:
+                return False
+            self._set_state(db, "manual_pending_recheck", "1")
+            return True
+
     def take_pending_recheck(self) -> list[str] | None:
         """Consume an operator request and snapshot the pending IDs."""
         with self.connect(write=True) as db:

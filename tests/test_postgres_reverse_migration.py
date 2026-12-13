@@ -9,7 +9,10 @@ import zlib
 from pathlib import Path
 
 import pytest
-from test_metadata_gate import use_schema_twelve_landmark_layout
+from test_metadata_gate import (
+    use_schema_fifteen_reverse_layout,
+    use_schema_twelve_landmark_layout,
+)
 from test_postgres_migration import migration as migration
 from test_postgres_migration import postgres as postgres
 from test_postgres_migration import source as source
@@ -20,6 +23,7 @@ from fingerprint_server.database.application_keys import ApplicationKeys, initia
 from fingerprint_server.database.codes import ARTWORK_REASONS, ArtworkState, SubmissionState
 from fingerprint_server.database.sqlite import Store
 from fingerprint_server.database.sqlite.migrations import DB_SCHEMA_VERSION
+from fingerprint_server.database.sqlite.reverse_index import iter_reference_pairs
 
 
 @pytest.fixture
@@ -86,6 +90,7 @@ def test_legacy_import_preserves_provenance(
             for column in ("document_compressed", "document_bytes", "document_chars"):
                 db.execute(f"ALTER TABLE submissions DROP COLUMN {column}")
         else:
+            use_schema_fifteen_reverse_layout(db)
             original = db.execute("SELECT document FROM submissions WHERE id='first'").fetchone()[0]
             db.execute(
                 "UPDATE submissions SET document=json_remove(document,'$.fingerprints'),"
@@ -111,6 +116,10 @@ def test_legacy_import_preserves_provenance(
     with sqlite3.connect(output) as db:
         assert db.execute("PRAGMA user_version").fetchone()[0] == DB_SCHEMA_VERSION
         assert db.execute("SELECT count(*) FROM submissions").fetchone()[0] == 2
+        pairs = db.execute(
+            "SELECT DISTINCT reference_id,hash_id FROM landmark_postings ORDER BY 1,2"
+        ).fetchall()
+        assert pairs and list(iter_reference_pairs(db)) == pairs
 
 
 def test_corrupt_compressed_document_aborts_import(source: Path, postgres, migration: dict) -> None:

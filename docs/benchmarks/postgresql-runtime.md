@@ -8,7 +8,7 @@
 
 The first two points are format-1 imports during isolated migration rehearsals (838 and 845 references), not observations of one continuously running database. The third is a read-only measurement of the live format-1 service on 2026-11-17 at 20:42 UTC: 8,305,890,995 bytes (7,921.11 MiB), 907 stored references and 61,511,086 landmarks. The service remained active during measurement; physical relation sizes are not transaction-snapshotted.
 
-PostgreSQL size includes every table, index, TOAST value and database catalog, but excludes WAL (1 GiB at the live measurement), dumps and temporary space. Each series has its own vertical scale. This is measured storage, not a linear growth forecast or a direct comparison with SQLite occupied pages. Update measured points and provenance in [`database-growth.json`](../database-growth.json), then run `python scripts/render_database_growth.py` to regenerate both charts. The [SQLite chart](sqlite-storage.md#deployed-sqlite-storage-snapshots) includes the separately verified SQLite return export.
+PostgreSQL size includes every table, index, TOAST value and database catalog, but excludes WAL (1 GiB at the live measurement), dumps and temporary space. Each series has its own vertical scale. This is measured storage, not a linear growth forecast or a direct comparison with SQLite occupied pages. Update measured points and provenance in [`database-growth.json`](../database-growth.json), then run `python scripts/render_database_growth.py` to regenerate the charts. The [SQLite charts](sqlite-storage.md#deployed-sqlite-storage-snapshots) include the separately verified SQLite return export.
 
 ## Offline migration
 

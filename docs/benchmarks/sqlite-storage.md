@@ -2,82 +2,118 @@
 
 [Home](../../README.md) · [Documentation](../README.md) · [Benchmark overview](../benchmarks.md)
 
-## Database storage
+These are historical measurements, not a capacity forecast. Results depend on the collection, schema and measurement method. **Do not compare percentages across rows:** each test covers a different dataset or part of the database.
 
-Schema 2 replaced hexadecimal TEXT hashes with ten-byte BLOBs, introduced internal integer reference IDs and used a `WITHOUT ROWID` landmark table. Public reference keys, acoustic hashes and offsets were preserved. The query-first indexed join avoided the full landmark scan seen in the initial compact-layout experiment.
+## Schema changes and measured impact
 
-Schema 11 stores each distinct ten-byte hash once and uses integer IDs in its postings and reference index. Previously, the same hash was stored with each landmark occurrence and repeated in the reference index. The shared dictionary replaces these repeated hashes with smaller integer IDs; it adds its own table and index, so the saving depends on how often hashes recur. All hashes, reference links and offsets are retained exactly: this does not remove fingerprints or merge recordings.
+| Schema | Change | Measured before → after | Scope |
+| --- | --- | --- | --- |
+| 0 | Original unversioned database | Not measured | Baseline |
+| 1 | Publication gate | Not measured | No isolated comparison |
+| 2 | Binary hashes and integer reference IDs | 16.23 → 3.54 MiB (−78%) | Synthetic 71,954-landmark SQLite fixture |
+| 3 | Compact canonical submission documents | Not measured | No isolated comparison |
+| 4 | Verification versions and service state | Not measured | No isolated comparison |
+| 5 | Pending-check counters and deadlines | Not measured | No isolated comparison |
+| 6 | Queue order and background-work classification | Not measured | No isolated comparison |
+| 7 | Logical-recording keys | Not measured | No isolated comparison |
+| 8 | Landmark reference index | Not measured | Adds an index; no isolated size comparison |
+| 9 | Submission metadata projection | Not measured | No isolated comparison |
+| 10 | Compact submission states and common errors | Not measured | No isolated comparison |
+| 11 | Shared hash dictionary and integer postings | 10,452.71 → 7,671.54 MiB (−26.6%) | Offline landmark tables and indexes |
+| 12 | Background document compression | 387.00 → 288.46 MiB (−25.46%) | Offline 400-document original bytes → zlib bytes plus projections |
+| 13 | Deduplicated reference-to-hash index | 26,089.98 → 23,654.91 MiB (−9.33%) | Same deployed collection, pre-upgrade backup and offline post-upgrade snapshot |
+| 14 | Checksummed Zstandard documents | 57.60 → 51.67 MiB (−10.29%) | Offline SQLite database with 80 documents |
+| 15 | Verification compatibility guard | Not measured | No change to existing verification decisions; no isolated size comparison |
 
-In the 2026-11-27 backup, 265,109,078 landmark occurrences share 17,659,127 distinct hashes, about 15 occurrences per hash on average. In a separate local prototype using a snapshot with 236,051,356 landmarks and 16,885,292 distinct hashes, the landmark tables and indexes occupied 10,960,461,824 bytes before and 8,044,195,840 bytes after (26.6% less). This is one collection, not a guaranteed saving. The prototype was vacuumed before its physical file size was measured; an automatic upgrade does not vacuum and therefore does not immediately shrink the file.
+Schema 2 retains public reference keys, hashes and offsets. Schemas 11 and 13 retain all hashes, reference links and offsets: neither removes fingerprints nor merges recordings. Schema 12 and 14 document compression is lossless and happens gradually in the background. See the [migration guide](../operations/database-migration.md) before upgrading.
 
-```mermaid
-xychart-beta
-    title "Landmark tables and indexes: local schema 11 prototype"
-    x-axis ["Before schema 11", "Schema 11"]
-    y-axis "Occupied GiB" 0 --> 12
-    bar [10.21, 7.49]
-```
+### Additional test details
 
-A separate 15-minute local query benchmark compared 48 real landmark windows against both complete layouts. Median SQLite candidate retrieval was 448 ms before and 424 ms after; all candidate rows matched. This measured retrieval and reading, not the whole recognition request, and the shared machine and OS cache affected timings. It is not a production latency or capacity guarantee.
+| Test | Result | Limits |
+| --- | --- | --- |
+| Schema 2 production snapshot | 4,502.23 MiB file; 893.57 MiB occupied and 3,608.66 MiB reusable; 274 references | Not a controlled before/after comparison; no `VACUUM` |
+| Schema 11 dictionary prototype | 236,051,356 landmarks and 16,885,292 distinct hashes; vacuumed before measuring | Only landmark tables and indexes, not the whole DB; savings depend on hash reuse |
+| Schema 11 candidate retrieval | Median 448 → 424 ms across 48 windows; candidate rows matched | Local SQLite retrieval only, not a full recognition request |
+| Later reference-map lookup test | Median ratio 0.718 (about 28% faster); range 0.638–1.009; rankings matched | Ten three-second windows, three runs each; includes map loading and ranking but excludes extraction, networking and query preparation |
+| Schema 13 offline conversion trial | 23.12 → 21.17 GiB occupied (−8.44%); checks passed | Separate backup; file temporarily grew to 28.41 GiB, with 7.24 GiB reusable and a WAL peak of about 5.33 GiB |
+| Schema 14 compressed documents | 10.02% fewer compressed bytes across 160 documents; median restoration 2.32 → 2.41 ms | Offline zlib versus Zstandard sample; not whole-DB savings |
+| Schema 14 SQLite reads | 1.14 → 1.19 seconds for three in-memory read passes | Same 160-document sample; not production latency |
+| Schema 14 SQLite rewrite | 60,399,616 → 54,181,888 occupied bytes; all 80 original documents verified | Small isolated database; shown in the second chart |
 
-On a later 23 GiB offline backup, ten three-second windows were compared three times each using the old query and a reference map loaded within the same SQLite read snapshot. The median per-window time ratio was 0.718 (about 28% faster), including map loading and ranking; all rankings matched. Individual ratios ranged from 0.638 to 1.009. This excludes audio extraction, networking and query preparation, and the shared machine was also running a migration experiment.
+The local timing tests ran on a shared machine and are not performance guarantees. An earlier synthetic baseline with 36 MB JSON and one million landmarks occupied about 238.3 MiB; it was not a production before/after measurement.
 
-On a private copy of that backup, a schema-13 reverse-index prototype reduced occupied pages from 23.12 to 21.17 GiB (8.44%); foreign-key and SQLite quick checks passed. The file grew from 23.12 to 28.41 GiB during conversion, with 7.24 GiB reusable afterward; the WAL peaked at approximately 5.33 GiB. Without `VACUUM`, freed pages stay available for future writes rather than being returned to the operating system. Results and required space depend on the collection and are not a guarantee.
+### Exploratory work (not deployed)
 
-For schema 14, an offline sample of 160 existing schema-13 documents used 10.02% fewer compressed document bytes with the new lossless format. Median restoration was 2.32 ms with zlib and 2.41 ms with the new format; three in-memory SQLite read passes took 1.14 and 1.19 seconds respectively. A separate isolated SQLite test incrementally rewrote 80 documents, verified every original, and reduced occupied pages from 60,399,616 to 54,181,888 bytes (10.29%) in that small test database. These are document-focused local measurements, not a whole-collection saving or a production performance guarantee.
+| Candidate | Isolated result | Remaining work |
+| --- | --- | --- |
+| Delta-encoded landmark blocks of up to 256 postings | Seven samples of 20,000 hash IDs each used 41.0–41.6% fewer occupied pages across the dictionary, postings and identical reverse table. Samples contained roughly 497,000–536,000 postings. | Historical data, in-memory SQLite and `VACUUM`; not whole-DB savings. Concurrent work, migration and end-to-end recognition remain untested. |
+| Block updates | In two in-memory trials inserting three offsets for each of 3,000 existing hashes took 76–77 ms with blocks versus 13 ms with rows; deleting those newly added offsets took 76–77 ms versus 6–7 ms. | Illustrative prototype, not production throughput; only the appended-reference case was tested. |
+| Posting blocks: delete an existing reference | In two sampled subsets, deleting one existing reference with 189–195 affected hashes took 0.52–0.81 ms for rows and 35–40 ms for 256-entry blocks. Remaining postings and dictionary membership were correct; postings were restored after rollback. | The prototype scans and decodes each affected hash's blocks; each trial selected the reference with the most sampled hashes. Not a complete-reference or production deletion timing. |
+| Posting blocks: candidate retrieval and ranking | Six historical three-second landmark windows, each run three times, produced identical candidate streams and rankings. Instrumented median times were 1,460 ms for rows and 1,050 ms for blocks. | In-memory, warm-cache comparison over 271,301–946,152 published candidates per window; timings include per-candidate checksums. No audio capture, extraction, network or end-to-end accuracy test. |
+| Reverse-index blocks of up to 384 hash IDs | Two samples of 20 published references each used about 85.2% fewer occupied reverse-table pages with delta encoding and optional zlib; every hash ID round-tripped exactly. | Only the reverse table was measured, not total DB savings. Larger blocks sometimes wasted substantially more SQLite page space. |
+| Reverse-index blocks on the latest downloaded backup | For 60 sampled references and 3,536,296 reverse links, occupied reverse-table pages fell from 40,931,328 bytes with rows to 6,139,904 bytes with 384-entry delta/zlib blocks; all links round-tripped. Median reverse reads were 15.39 versus 8.48 ms, and staging links for deletion was 8.50 versus 36.87 ms. | Schema 13 snapshot, isolated in-memory test; timings exclude actual deletion, WAL and concurrency. The reduction applies to the sampled reverse table, not the whole database. |
+| Full schema 13 → 16 migration | Occupied SQLite pages fell from 24,947,208,192 to 19,000,152,064 bytes: 5,947,056,128 bytes (5.54 GiB; 23.84%). The migration took 2,035 seconds with the earlier validation implementation. | Isolated copy of the downloaded backup, not deployed. `quick_check` passed; all dictionary rows, postings and decoded reverse pairs had matching SHA-256 checksums, and other tables matched row-for-row. The database file did not shrink without a separate `VACUUM`. |
+| Corrected exact migration | The same backup migrated in 2,779 seconds; occupied pages were again 19,000,152,064 bytes. All 523,360,180 converted reverse pairs were checked exactly. | A separate isolated copy on a shared machine, including concurrent tests. `quick_check` passed; all dictionary rows, postings and decoded reverse pairs matched the source SHA-256 checksums, and other tables matched row-for-row. Three recognition samples had identical candidate streams and rankings. Not a deployment-time guarantee. |
+| Reverse-index operations | Median insertion for 20 sampled references was 7.40 ms for rows, 17.21 ms for raw blocks and 21.55 ms for zlib blocks. In a separate test, deleting one reference took 309 ms versus 342 ms with zlib blocks; remaining postings and hashes and rollback were exact. | In-memory prototypes. Insert timings cover only the reverse index; the deletion subset included 56,778 hashes and 29.9 million postings, but only one reference's reverse entries. No WAL, concurrent access or migration test. |
+| Reference publication baseline | Nine committed `Store.finish` calls took 36.52–54.90 seconds, median 45.73 seconds, on an isolated copy of the latest downloaded backup. The three historical documents contained 80,322–110,194 fingerprints; 5% of hash values were deterministically replaced to exercise new dictionary entries. | Shared machine, schema 13 data and schema 15 row-index code, including SQLite commit but excluding extraction and metadata lookup. Times for the same document varied by seconds, so these runs alone cannot resolve a 100 ms difference. |
+| Zstandard level 6 instead of 3 | Across 120 historical documents, compressed document bytes fell by 1.96%; median compression rose from 1.92 to 4.56 ms. | Not a measurement of total SQLite savings or a production performance guarantee. |
 
-| Measurement | Before | After | Interpretation |
-| --- | --: | --: | --- |
-| Generated v2 migration fixture, 71,954 landmarks: active SQLite pages | 16.23 MiB | 3.54 MiB | About 78% less active space for this fixture |
-| Deployed database after schema 2 migration: physical file | Not a controlled comparison | 4,502.23 MiB | File still includes reusable pages; no `VACUUM` performed |
-| Same deployed database: active / reusable space | Not a controlled comparison | 893.57 / 3,608.66 MiB | Freed pages can be reused without shrinking the file |
+The earlier migration's pair fingerprint could miss a permutation of associations. It was replaced with an exact posting-to-reverse comparison and exact block verification; the 2,035-second timing does not measure that corrected implementation. The independent full-data comparison confirms that particular migrated copy was correct, not that the earlier check could detect every error.
 
-```mermaid
-xychart-beta
-    title "Migration fixture: active SQLite space"
-    x-axis ["Before schema 2", "After schema 2"]
-    y-axis "MiB" 0 --> 18
-    bar [16.23, 3.54]
-```
-
-The deployed snapshot contained 274 references. It is a historical snapshot, not the current database size or a projection per song. An earlier upper-limit synthetic baseline with 36 MB JSON and one million landmarks occupied about 238.3 MiB; it was not a before/after measurement of the deployed collection. Schema 3 subsequently compacted stored submission documents; no isolated schema 3 space-saving percentage was measured. Transactional upgrades, pre-upgrade backups including WAL data, and rejection of unsupported layouts are shipped safeguards, not speed or size improvements. None of these upgrades resets the collection.
+| Additional isolated check | Result and limitation |
+| --- | --- |
+| Add/merge outliers | 24 repeated pairs each: maximum schema-16 overhead was 32.68 ms for addition and 26.43 ms for merge. |
+| Pair collection memory | On 110,194 synthetic SQLite rows, streaming rows into the deduplication set reduced traced peak Python allocations from 29.3 MB to 16.1 MB; at the one-million-fingerprint limit, 262.0 MB fell to 141.5 MB. Single-run pair-collection times were 137 → 125 ms and 1,746 → 1,554 ms respectively. This excludes SQLite's own memory and is not an end-to-end publication benchmark. |
+| Full-size publishing and concurrent recognition | Three references with 80,322–110,194 fingerprints retained identical candidate streams and rankings; readers saw consistent before/after states. A six-pair repeat for one reference included a 242 ms slower run, with several seconds of I/O variation; a per-operation 100 ms limit is **not proven**. |
+| Backup and recovery | The automatic backup and a deliberately failed upgrade took 72 seconds; rollback stayed on schema 13. The 30,503,456,768-byte backup passed `quick_check`, and SQLite backup-API restore took 44 seconds. Source, backup and restore matched from byte 100 onward and had identical schemas. |
 
 ## Deployed SQLite storage snapshots
 
-Snapshots 1–3 are read-only SQLite measurements using schema 7. They illustrate how the database grew as references and landmarks were added. They are an example of possible growth, not a forecast: future storage needs depend on the contributed recordings. These measurements predate the schema 8 reference index and do not represent PostgreSQL.
+The charts show **occupied SQLite pages**, all stored references (including unpublished ones), and landmarks. Each series has its own vertical scale; points are equally spaced and are not a time axis. Dashed vertical lines mark schema changes between observations, not their exact time. Hollow markers indicate an estimated size or a file-size-only point, not measured occupied pages.
 
-The chart uses a separate vertical scale for each measurement; line slopes across different scales are not directly comparable. Dashed vertical markers show schema changes between observations, not their exact timing. Hollow dashed size markers identify estimated hypothetical points, not measurements; their reference and landmark counts match the associated real snapshot. The points are equally spaced, not a time axis.
+![SQLite DB Growth snapshots 1–10: occupied space, stored references, and stored landmarks](../sqlite-db-growth.svg)
 
-![SQLite DB Growth: occupied space, stored references, and stored landmarks](../sqlite-db-growth.svg)
+![SQLite DB Growth snapshots 11–20: occupied space, stored references, and stored landmarks](../sqlite-db-growth-11-20.svg)
 
-The before/after panel lists the measured comparisons available for schemas 2, 11, 12 and 13. Only schema 13 compares the same deployed collection immediately before and after the migration. The other rows are isolated tests with different scopes, not changes in total production database size. No directly comparable before/after measurements are available for the other schema upgrades; growth between ordinary snapshots must not be attributed to an upgrade.
+The before/after panels use the separate tests in the schema table. Schema 13 compares the same deployed collection offline; schema 16 compares production snapshots before migration and just after startup, with matching reference and landmark counts but possible background metadata writes. Ordinary growth between other snapshots must not be attributed to an upgrade.
 
-The chart also shows three illustrative estimated size points, not additional measurements. Point 7E estimates the size before schema 11 using the same collection as snapshot 7: scaling the prototype's old landmark storage and new postings by the 265,109,078/236,051,356 landmark ratio, and its dictionary by the 17,659,127/16,885,292 distinct-hash ratio, suggests about 3,200 MiB saved. That is roughly 26% of the already-upgraded 12,111.45 MiB snapshot, or 21% of the reconstructed pre-upgrade size; it assumes comparable item sizes and no other data changes. Points 10B and 10E estimate snapshot 10 before and after all schema-12 document compression, holding the collection constant: scaling an earlier 7,329.54 MiB submission table from 7,413 to 7,424 documents and applying the 400-document sample's 25.46% rate suggests about 1,900 MiB total savings. Assuming the 870 documents already compressed at snapshot 10 are representative, roughly 1,700 MiB, or 7% of that snapshot, remained to be saved. Document sizes vary and the table also contains other data, so none of these estimates is a verified production result or a separate historical measurement.
+### Reading the snapshots
 
-The chart now also includes the schema 8 pre-PostgreSQL backup (3,299.09 MiB, 845 stored references, 57,373,098 landmarks) and the verified SQLite return export from the isolated compact-runtime rehearsal (3,336.75 MiB file size, 846 references, 57,377,988 landmarks). Snapshot 5 includes synthetic test changes and was never the live database. The return point is a newly created file whose occupied pages were not separately measured; its size uses a hollow marker and dashed segment, not a claim that file size equals occupied pages. The early schema 7 points predate a secondary index, so the change in size is not solely collection growth. The chart uses **all stored references**, including unpublished ones; the earlier version of this diagram displayed published counts.
+Exact values and provenance for every point are in [`database-growth.json`](../database-growth.json) and the chart tooltips. The `M` labels round landmarks to two decimal places. Page and item counts for live points 6, 8–10, 14–15 and 17 share a read transaction; file and WAL sizes were measured separately.
 
-Snapshot 6 measures the live SQLite database after the return from PostgreSQL: **6,673.21 MiB occupied**, **1,714 stored references** and **116,999,128 landmarks**. The main database measured 6,674.29 MiB including reusable pages, excluding WAL.
+| Point | Context and caveats |
+| --- | --- |
+| 1–3 | Live schema 7; before the schema 8 reference index. Published references rose from 460 to 715; stored references were 575, 670 and 830. Verified recording identities were 426, 521 and 680; 32, 32 and 33 published references lacked one. |
+| 4 | Schema 8 backup before PostgreSQL; 3,299.09 MiB occupied, not the 4.40 GiB file size. |
+| 5 | Isolated SQLite return-export rehearsal, including synthetic test changes; 3,336.75 MiB **file size**, not measured occupied pages or a live export. |
+| 6 | Live SQLite after the PostgreSQL return; 6,673.21 MiB occupied, 6,674.29 MiB main file. |
+| 7 | Schema 11 consistent backup; 12,111.45 MiB occupied, 22,250.43 MiB file including 10,138.97 MiB reusable; 17,659,127 distinct hashes and 3,889 submissions. |
+| 8 | Live schema 11; 22,250.43 MiB file, including 6,144.14 MiB reusable. |
+| 9 | Live schema 11; 22,250.43 MiB file, including 174.05 MiB reusable; 1,535.43 MiB WAL. |
+| 10 | Live schema 12; 23,734.63 MiB file, including 169.02 MiB reusable; 460.98 MiB WAL. Of 7,424 submissions, 870 were compressed. |
+| 11–12 | Same collection before and after schema 13; point 12 is an offline staging snapshot before service startup, without `VACUUM`. |
+| 13 | Stopped schema 13 immediately before schema 14 rollout; growth since point 12 reflects collection changes. |
+| 14 | Schema 14 after background conversion and before `VACUUM`; all 9,179 retained documents optimized, with 5,840.55 MiB reusable. The collection changed since point 13, so its 541.70 MiB decrease is not an isolated compression saving. |
+| 15 | Schema 15 after offline `VACUUM`; 21,211.57 MiB main file and 3.09 MiB WAL. The decrease from point 14 reflects the intervening `VACUUM`, not a measured schema 15 saving. |
+| 16–17 | Schema 15 immediately before and schema 16 immediately after migration: occupied pages decreased by 5,007.95 MiB (21.46%); both snapshots contain 8,981 references and 625,819,718 landmarks. The latter was taken after startup, so other background metadata writes cannot be excluded. No `VACUUM` was run. |
 
-Snapshot 7 measures a consistent SQLite backup from 2026-11-27 after the schema 11 upgrade: **12,111.45 MiB occupied**, **3,852 stored references** and **265,109,078 landmarks**, with 17,659,127 distinct hashes. The backup file was 22,250.43 MiB, including 10,138.97 MiB of reusable pages; its file size excludes the live database's WAL. The backup also contained 3,889 submissions. The collection changed between snapshots 6 and 7, so their sizes do not measure the saving from the schema upgrade. The reusable pages are not lost data or extra space returned to the operating system: SQLite keeps them in the file for future writes. The migration does not run `VACUUM` to shrink that file.
+The offline `VACUUM INTO` between points 14 and 15 reduced the main file from **29,090.36 to 21,211.55 MiB**. Both files passed `quick_check`; schemas, submission and reference data, submission projections and landmark counts were compared before activation. The original was later downloaded and verified locally before its server copy was removed to make room for the schema 16 backup.
 
-Snapshot 8 is a read-only measurement of the live schema 11 database on 2026-11-30: **16,106.28 MiB occupied**, **4,939 stored references** and **344,917,244 landmarks**. The main database file measured 22,250.43 MiB, including 6,144.14 MiB of reusable pages; its file size excludes WAL. The page counts and item counts share one read transaction; the physical file size was measured separately while the service was running.
+### Estimated points
 
-Snapshot 9 is a read-only measurement of the live schema 11 database on 2026-12-04: **22,076.37 MiB occupied**, **6,668 stored references** and **471,871,662 landmarks**. The main database file measured 22,250.43 MiB, including 174.05 MiB of reusable pages; the WAL measured 1,535.43 MiB separately. The page counts and item counts share one read transaction; the physical file sizes were measured separately while the service was running.
+These points are illustrations, **not additional measurements or verified production savings**. They use the same reference and landmark counts as their associated real snapshot.
 
-Snapshot 10 is a read-only measurement of the live schema 12 database on 2026-12-06: **23,565.62 MiB occupied**, **7,175 stored references** and **508,147,120 landmarks**. The main file measured 23,734.63 MiB, including 169.02 MiB of reusable pages; the WAL measured 460.98 MiB separately. The database contained 7,424 submissions, of which 870 had been compressed in the background. Compression frees pages for reuse but does not automatically shrink the file. Page counts and item counts share one read transaction; physical file sizes were measured separately while the service was running. Changes in collection size and ongoing compression mean this is not an isolated measurement of schema 12 savings.
+| Point | Estimate | Basis and assumptions |
+| --- | --- | --- |
+| 7E | About 3,200 MiB saved by schema 11; roughly 26% of point 7 or 21% of the reconstructed pre-upgrade size | Scales the prototype's old landmark storage and new postings by 265,109,078/236,051,356 landmarks, and its dictionary by 17,659,127/16,885,292 distinct hashes. Assumes comparable item sizes and unchanged non-landmark data. |
+| 10B / 10E | About 1,900 MiB total schema 12 savings; roughly 1,700 MiB (7% of point 10) remaining | Scales the earlier 7,329.54 MiB submission table from 7,413 to 7,424 documents and applies the 400-document sample's 25.46% rate. Assumes the 870 already-compressed documents are representative; document sizes vary and the table contains other data. |
 
-Snapshot 13 was measured after stopping the schema 13 service immediately before the schema 14 rollout: **23,791.51 MiB occupied**, **8,722 stored references** and **609,705,356 landmarks**. The additional data since snapshot 12 is collection growth, not a measured compression saving.
+### Measurement and maintenance
 
-Snapshot 14 is a read-only measurement after schema 14 background conversion completed and before the subsequent offline VACUUM: **23,249.81 MiB occupied**, **8,774 stored references** and **612,870,936 landmarks**. All 9,179 retained submission documents were marked optimized. One read transaction measured the counts and occupied pages; at that point the file contained **5,840.55 MiB** of reusable pages, excluding WAL. The collection changed since snapshot 13, so the 541.70 MiB decrease in occupied space is not an isolated compression saving and no space was automatically returned to the operating system.
+| Term | Meaning |
+| --- | --- |
+| Occupied SQLite space | `(page_count - freelist_count) * page_size`; includes all database tables and indexes, excludes reusable pages and WAL. |
+| Reusable pages | Free pages retained inside the main file for later writes; compression or migration does not automatically return them to the operating system. |
+| Stored references | Acoustic references, including unpublished ones; not a count of unique songs. References without verified identities cannot safely be deduplicated into logical recordings. |
 
-The subsequent offline `VACUUM INTO` reduced the main database file from **29,090.36 MiB** to **21,211.55 MiB**. Both files passed `quick_check`; their schemas, submission and reference data, submission projections and landmark counts were compared before the compacted file was activated. The original remains as a separate server-side backup, so keeping it consumes disk space.
-
-Snapshot 15 is a read-only measurement after the offline VACUUM and schema 15 rollout: **21,210.80 MiB occupied**, **8,774 stored references** and **612,870,936 landmarks**. One read transaction measured the page and item counts; the main file and WAL, measured separately while the service was running, were **21,211.57 MiB** and **3.09 MiB** respectively. The decrease from snapshot 14 reflects the intervening VACUUM, not a measured saving from schema 15.
-
-Occupied space rose from 1,418.54 to 2,111.26 MiB; published references from 460 to 715; and stored landmarks from 38,637,618 to 56,424,148. Stored acoustic references, including unpublished ones, numbered 575, 670 and 830. Published references had 426, 521 and 680 distinct verified recording identities, respectively, and 32, 32 and 33 references without a verified identity.
-
-The occupied-page figure excludes reusable free pages, but includes all database tables and indexes, not just published fingerprints. It is measured as `(page_count - freelist_count) * page_size` using SQLite's read-only `PRAGMA` queries.
-
-This is a real deployment example, not a per-song storage guarantee. Track duration, landmark density, multiple acoustic variants of the same recording, pending submissions and cached metadata all affect storage. Published references without verified identities cannot safely be deduplicated into logical recordings, so the reference count must not be interpreted as a count of unique songs.
-
-Snapshot values and provenance for both database charts live in [`database-growth.json`](../database-growth.json). Landmark labels are rounded to two decimal places in millions (`M`); the exact counts remain in the data and point tooltips. Add measured points there and run `python scripts/render_database_growth.py` to regenerate `sqlite-db-growth.svg` and `psql-db-growth.svg`. Keep occupied SQLite pages separate from physical file size; see the [PostgreSQL chart](postgresql-runtime.md#database-growth) for its different size definition.
+After every deployed schema upgrade, add a new measured point and provenance to [`database-growth.json`](../database-growth.json), even when the size has not changed, then run `python scripts/render_database_growth.py`. SQLite charts are grouped by tens; add a link above when a new group is created. Keep occupied pages separate from physical file size; the [PostgreSQL chart](postgresql-runtime.md#database-growth) uses a different size definition.

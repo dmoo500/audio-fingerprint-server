@@ -26,6 +26,7 @@ from fingerprint_server.database.sqlite.migrations import (
     DB_SCHEMA_VERSION,
     _migrate_binary_landmarks,
 )
+from fingerprint_server.database.sqlite.reverse_index import iter_reference_pairs
 
 
 def snapshot(path: Path) -> list[tuple[str, list[tuple[object, ...]]]]:
@@ -63,9 +64,9 @@ def test_schema_seven_upgrade_creates_reference_index_and_backup(tmp_path: Path)
     with store.connect() as db:
         assert db.execute("PRAGMA user_version").fetchone()[0] == DB_SCHEMA_VERSION
         plan = db.execute(
-            "EXPLAIN QUERY PLAN DELETE FROM landmark_postings WHERE reference_id=? "
-            "AND hash_id IN (SELECT hash_id FROM landmark_reference_hashes WHERE reference_id=?)",
-            (1, 1),
+            "EXPLAIN QUERY PLAN SELECT payload FROM landmark_reference_blocks "
+            "WHERE reference_id=? ORDER BY part",
+            (1,),
         ).fetchall()
         assert any("PRIMARY KEY" in row[3] for row in plan)
     backups = list(tmp_path.glob("*.pre-v7-*.bak"))
@@ -324,14 +325,14 @@ def test_schema_twelve_reverse_index_upgrade_preserves_and_deletes_landmarks(
         assert [
             tuple(row) for row in db.execute("SELECT * FROM landmarks ORDER BY 1,2,3")
         ] == before
-        assert db.execute("SELECT count(*) FROM landmark_reference_hashes").fetchone()[0] == 4
+        assert list(iter_reference_pairs(db)) == [(1, 1), (1, 2), (2, 1), (2, 2)]
         first = db.execute(
             "SELECT id FROM reference_tracks WHERE reference_key='first'"
         ).fetchone()[0]
         assert delete_reference_landmarks(db, first) == 3
         assert db.execute("SELECT count(*) FROM landmark_postings").fetchone()[0] == 3
         assert db.execute("SELECT count(*) FROM landmark_hashes").fetchone()[0] == 2
-        assert db.execute("SELECT count(*) FROM landmark_reference_hashes").fetchone()[0] == 2
+        assert list(iter_reference_pairs(db)) == [(2, 1), (2, 2)]
         assert db.execute("PRAGMA foreign_key_check").fetchall() == []
     assert len(list(tmp_path.glob("*.pre-v12-*.bak"))) == 1
 
@@ -376,7 +377,7 @@ def test_reference_hashes_cover_insert_batches(tmp_path: Path) -> None:
         reference = db.execute("SELECT id FROM reference_tracks").fetchone()[0]
         insert_landmarks(db, [(bytes(10), reference, 3)])
         assert db.execute("SELECT count(*) FROM landmark_postings").fetchone()[0] == 2
-        assert db.execute("SELECT count(*) FROM landmark_reference_hashes").fetchone()[0] == 1
+        assert list(iter_reference_pairs(db)) == [(reference, 1)]
         assert db.execute("PRAGMA foreign_key_check").fetchall() == []
 
 

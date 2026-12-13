@@ -14,6 +14,7 @@ import httpx
 import pytest
 from audio_fingerprint import FORMAT_ID, SAMPLE_RATE
 from audio_fingerprint.codec import encode_document
+from test_metadata_gate import use_schema_fifteen_reverse_layout
 from test_server import settings
 
 from fingerprint_server.database.codes import SubmissionState
@@ -68,6 +69,7 @@ def test_schema_thirteen_upgrade_and_background_conversion(tmp_path: Path) -> No
             (zlib.compress(raw.encode()), len(raw.encode()), len(raw)),
         )
         db.execute("ALTER TABLE submissions DROP COLUMN document_optimized")
+        use_schema_fifteen_reverse_layout(db)
         db.execute("PRAGMA user_version=13")
     store.initialize()
     backup = next(tmp_path.glob("*.pre-v13-*.bak"))

@@ -10,14 +10,18 @@ from xml.etree import ElementTree
 
 def test_growth_diagrams_match_measurements() -> None:
     root = Path(__file__).resolve().parents[1]
-    render = runpy.run_path(str(root / "scripts" / "render_database_growth.py"))["render"]
+    functions = runpy.run_path(str(root / "scripts" / "render_database_growth.py"))
+    render = functions["render"]
     charts = json.loads((root / "docs" / "database-growth.json").read_text())
     assert set(charts) == {"sqlite", "psql"}
-    for chart in charts.values():
+    for original in charts.values():
         measured_labels = [
-            point["label"] for point in chart["snapshots"] if point.get("size_basis") != "estimate"
+            point["label"]
+            for point in original["snapshots"]
+            if point.get("size_basis") != "estimate"
         ]
         assert measured_labels == [str(index) for index in range(1, len(measured_labels) + 1)]
+    for chart in [*functions["split_sqlite"](charts["sqlite"]), charts["psql"]]:
         generated = render(chart)
         assert not re.search(r"\b\d{4}-\d{2}-\d{2}\b|\b\d{2}:\d{2}", generated)
         assert (root / "docs" / chart["output"]).read_text() == generated
@@ -29,6 +33,34 @@ def test_growth_diagrams_match_measurements() -> None:
         for point in chart["snapshots"]:
             assert point["size_mib"] > 0 and point["landmarks"] > 0
             assert point["references"] > 0 and point["source"]
+
+
+def test_sqlite_groups_keep_estimates_and_schema_context() -> None:
+    root = Path(__file__).resolve().parents[1]
+    split = runpy.run_path(str(root / "scripts" / "render_database_growth.py"))["split_sqlite"]
+    chart = json.loads((root / "docs" / "database-growth.json").read_text())["sqlite"]
+    first, second = split(chart)
+    assert [point["label"] for point in first["snapshots"]][-3:] == ["10B", "10", "10E"]
+    assert [point["label"] for point in second["snapshots"]] == [
+        "11",
+        "12",
+        "13",
+        "14",
+        "15",
+        "16",
+        "17",
+    ]
+    assert second["initial_schema"] == "Schema 12"
+    assert [item["point"] for item in first["estimates"]] == ["7", "10"]
+    assert [item["point"] for item in second["comparisons"]] == ["12", "14", "17"]
+    later = {
+        **chart,
+        "snapshots": [
+            *chart["snapshots"],
+            *({**chart["snapshots"][-1], "label": str(number)} for number in range(18, 22)),
+        ],
+    }
+    assert split(later)[2]["output"] == "sqlite-db-growth-21-30.svg"
 
 
 def test_schema_markers_identify_snapshot_intervals() -> None:
@@ -71,7 +103,7 @@ def test_before_after_comparisons_show_scope_and_measured_values() -> None:
         labels = [text.text for text in element.findall(f"{ns}text")]
         assert labels[0] == item["label"]
         assert f"{item['before_mib']:,.2f} to {item['after_mib']:,.2f} MiB" in labels[1]
-    production = chart["comparisons"][-1]
+    production = next(item for item in chart["comparisons"] if item["point"] == "12")
     points = {point["label"]: point for point in chart["snapshots"]}
     before, after = points["11"], points["12"]
     assert (production["before_mib"], production["after_mib"]) == (

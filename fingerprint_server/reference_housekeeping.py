@@ -19,6 +19,10 @@ from fingerprint_server.database.sqlite import Store
 from fingerprint_server.database.sqlite.documents import restore_document
 from fingerprint_server.database.sqlite.landmarks import delete_reference_landmarks
 from fingerprint_server.database.sqlite.migrations import METADATA_VERIFICATION_VERSION
+from fingerprint_server.database.sqlite.reverse_index import (
+    ReverseIndexError,
+    read_reference_hash_ids,
+)
 from fingerprint_server.schemas import acoustic_reference_id, decode_submission
 
 if TYPE_CHECKING:
@@ -161,6 +165,10 @@ class ReferenceHousekeeping:
             )
         except AuditDeferred as err:
             LOGGER.warning("Reference housekeeping skipped pair %s: %s", pair, err)
+        except ReverseIndexError as err:
+            LOGGER.error(
+                "Reference housekeeping skipped pair %s: damaged reverse index: %s", pair, err
+            )
         except sqlite3.OperationalError as err:
             if err.sqlite_errorcode != sqlite3.SQLITE_INTERRUPT or time.monotonic() <= deadline:
                 raise
@@ -174,15 +182,19 @@ class ReferenceHousekeeping:
             db.execute("SET LOCAL statement_timeout = '3s'")
 
     def _points(self, db: Any, reference_id: int, deadline: float) -> set[Point]:
-        args: tuple[int, ...]
+        args: tuple[int | str, ...]
         if isinstance(self.store, Store):
+            try:
+                hash_ids = read_reference_hash_ids(db, reference_id)
+            except ReverseIndexError as err:
+                raise AuditDeferred(f"damaged reverse index: {err}") from None
+            if len(hash_ids) > MAX_REFERENCE_LANDMARKS:
+                raise AuditDeferred("reference exceeds the landmark audit limit")
             sql = (
-                "SELECT p.hash_id AS digest,p.offset FROM landmark_reference_hashes r "
-                "CROSS JOIN landmark_postings p "
-                "ON p.hash_id=r.hash_id AND p.reference_id=r.reference_id "
-                "WHERE r.reference_id=?"
+                "SELECT p.hash_id AS digest,p.offset FROM json_each(?) r "
+                "CROSS JOIN landmark_postings p ON p.hash_id=r.value AND p.reference_id=?"
             )
-            args = (reference_id,)
+            args = (json.dumps(hash_ids), reference_id)
         else:
             from fingerprint_server.database.postgres.postings import POSTINGS_VERSION
 

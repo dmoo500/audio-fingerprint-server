@@ -18,6 +18,7 @@ from fingerprint_server.async_utils import run_sync
 from fingerprint_server.audiodb import AudioDBClient, AudioDBUnavailable
 from fingerprint_server.database import Storage
 from fingerprint_server.database.sqlite import Store
+from fingerprint_server.database.sqlite.reverse_index import ReverseIndexError
 from fingerprint_server.discogs import DiscogsUnavailable, verify_metadata
 from fingerprint_server.musicbrainz import (
     EnrichmentError,
@@ -321,9 +322,23 @@ class Worker:
                     and self.settings.housekeeping_enabled
                 ):
                     if isinstance(err, MissingIdentifierVerification):
-                        deleted, reference_deleted, landmarks_deleted = await run_sync(
-                            self.store.delete_missing_identifier_submission, row["id"]
-                        )
+                        try:
+                            deleted, reference_deleted, landmarks_deleted = await run_sync(
+                                self.store.delete_missing_identifier_submission, row["id"]
+                            )
+                        except ReverseIndexError as index_error:
+                            LOGGER.error(
+                                "Submission %s cleanup deferred: damaged reverse index: %s",
+                                row["id"],
+                                index_error,
+                            )
+                            await run_sync(
+                                self.store.defer_pending_recheck,
+                                row["id"],
+                                "Reference reverse index is damaged",
+                                self.settings.pending_recheck_days * 86400,
+                            )
+                            continue
                     else:
                         deleted = await run_sync(self.store.delete_submission, row["id"])
                         reference_deleted = False

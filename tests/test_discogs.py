@@ -9,7 +9,7 @@ from xml.etree.ElementTree import ParseError
 
 import httpx
 import pytest
-from test_metadata_gate import document
+from test_metadata_gate import document, use_schema_fifteen_reverse_layout
 from test_musicbrainz_validation import MBID, online_settings, online_store, run_until_idle
 
 from fingerprint_server.discogs import build_index, matches, verify_metadata
@@ -72,6 +72,49 @@ def test_index_matches_complete_track_metadata(tmp_path: Path) -> None:
         assert not matches(index, {**metadata, field: value})
 
 
+@pytest.mark.parametrize(
+    ("album", "matched"),
+    [
+        ("Album - Single", True),
+        ("Album - EP", True),
+        ("Album - single", True),
+        ("Album (Single)", True),
+        ("Album [EP]", True),
+        ("Album (Deluxe Edition)", True),
+        ("Album - Expanded Edition", True),
+        ("Album [2011 Remastered]", True),
+        ("Album (Remastered 2011)", True),
+        ("Album (Bonus Track Version)", True),
+        ("Album (25th Anniversary Edition)", True),
+        ("Album (Deluxe Edition) - Single", True),
+        ("Album (Live) - EP", False),
+        ("Album (Live) (Deluxe Edition)", False),
+        ("Album (Deluxe)", False),
+        ("Album Deluxe Edition", False),
+        ("Album (Radio Edit)", False),
+        ("Album (Rerecorded)", False),
+        ("Album (Extended Mix)", False),
+        ("Different Album - Single", False),
+        ("Album - Remixes", False),
+        ("Album - EP - Single", False),
+        ("Album [feat. Artist] - Single", False),
+    ],
+)
+def test_discogs_album_format_suffix(tmp_path: Path, album: str, matched: bool) -> None:
+    """Only explicitly supported, delimited trailing edition labels are ignored."""
+    dump = tmp_path / "releases.xml.gz"
+    index = tmp_path / "discogs.sqlite"
+    dump.write_bytes(gzip.compress(RELEASES.encode()))
+    build_index(dump, index)
+    metadata = {
+        "title": "A Song",
+        "artists": ["Example Artist"],
+        "album": album,
+        "duration": 190.0,
+    }
+    assert matches(index, metadata) is matched
+
+
 def test_failed_import_preserves_existing_index(tmp_path: Path) -> None:
     """An incomplete new dump never replaces a previously usable index."""
     dump = tmp_path / "releases.xml.gz"
@@ -108,10 +151,11 @@ def test_schema_upgrade_preserves_musicbrainz_verification(tmp_path: Path) -> No
     store.submit("original", json.dumps(payload), 10)
     store.finish("original", "reference", payload["metadata"], [], verified=True)
     with store.connect() as db:
+        use_schema_fifteen_reverse_layout(db)
         db.execute("PRAGMA user_version=14")
     store.initialize()
     with store.connect() as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 15
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 16
         assert tuple(
             db.execute(
                 "SELECT publication_ready,verification_version FROM reference_tracks"
@@ -140,8 +184,13 @@ def test_discogs_publication_cannot_assign_unverified_mbid(tmp_path: Path) -> No
 
 @pytest.mark.parametrize("matched", [True, False])
 @pytest.mark.parametrize("supplied_mbid", [True, False])
+@pytest.mark.parametrize("album", ["Album", "Album - Single"])
 async def test_worker_discogs_fallback_after_musicbrainz_not_found(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, matched: bool, supplied_mbid: bool
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    matched: bool,
+    supplied_mbid: bool,
+    album: str,
 ) -> None:
     """A matching Discogs track publishes without treating the supplied MBID as verified."""
     dump = tmp_path / "releases.xml.gz"
@@ -163,7 +212,7 @@ async def test_worker_discogs_fallback_after_musicbrainz_not_found(
     payload["metadata"] = {
         "title": "Title",
         "artists": ["Artist"],
-        "album": "Album",
+        "album": album,
         "duration": 12.0,
     }
     if supplied_mbid:
@@ -187,6 +236,7 @@ async def test_worker_discogs_fallback_after_musicbrainz_not_found(
         ).fetchone()
     if matched:
         assert reference is not None
+        assert json.loads(reference["metadata"])["album"] == album
         assert "recording_mbid" not in json.loads(reference["metadata"])
         assert reference["recording_key"] is None
         assert reference["verification_version"] == 1

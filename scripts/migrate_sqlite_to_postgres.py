@@ -50,7 +50,7 @@ def create_snapshot(source: Path, destination: Path) -> None:
 def validate_source(source: sqlite3.Connection) -> None:
     """Reject unsupported or structurally corrupt source snapshots."""
     version = source.execute("PRAGMA user_version").fetchone()[0]
-    if version not in (11, 12, 13, 14, SQLITE_SCHEMA_VERSION):
+    if version not in (11, 12, 13, 14, 15, SQLITE_SCHEMA_VERSION):
         raise ValueError(
             f"Expected SQLite schema 11 through {SQLITE_SCHEMA_VERSION}, found {version}"
         )

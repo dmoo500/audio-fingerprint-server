@@ -121,6 +121,7 @@ async def test_barcode_scope_requires_one_complete_matching_release(tmp_path, re
     [
         ("Source album", "Source album: Longer subtitle", False, True),
         ("Source album: Longer subtitle", "Source album", False, True),
+        ("Source album (Deluxe Edition)", "Source album", False, True),
         ("Source album live", "Source album: Longer subtitle", False, False),
         ("Source album", "Source album: Longer subtitle", True, False),
     ],
@@ -585,6 +586,84 @@ async def test_empty_duration_search_preserves_album_fallback(tmp_path, monkeypa
         service = MusicBrainzService(online_store(tmp_path), online_settings(tmp_path), client)
         monkeypatch.setattr(service, "_wait_until", no_wait)
         assert (await service.verify(metadata))["recording_mbid"] == MBID
+
+
+@pytest.mark.parametrize("first_result", ["empty", "ambiguous", "incomplete"])
+async def test_album_suffix_fallback_preserves_search_safety(tmp_path, monkeypatch, first_result):
+    searches = []
+
+    def reply(request):
+        if query := request.url.params.get("query"):
+            searches.append(query)
+            if r'release:"Album \(Deluxe Edition\)"' in query:
+                recordings = [] if first_result == "empty" else [candidate(), candidate(OTHER)]
+                count = 26 if first_result == "incomplete" else len(recordings)
+                return httpx.Response(
+                    200, json={"count": count, "offset": 0, "recordings": recordings}
+                )
+            if 'release:"Album"' in query:
+                return httpx.Response(
+                    200, json={"count": 1, "offset": 0, "recordings": [candidate()]}
+                )
+            return httpx.Response(200, json={"count": 26, "offset": 0, "recordings": [candidate()]})
+        return httpx.Response(200, json=candidate())
+
+    async def no_wait(_deadline):
+        pass
+
+    metadata = {key: value for key, value in METADATA.items() if key != "isrc"}
+    metadata["album"] = "Album (Deluxe Edition)"
+    async with httpx.AsyncClient(transport=httpx.MockTransport(reply)) as client:
+        service = MusicBrainzService(online_store(tmp_path), online_settings(tmp_path), client)
+        monkeypatch.setattr(service, "_wait_until", no_wait)
+        if first_result == "empty":
+            result = await service.verify(metadata)
+            assert result["recording_mbid"] == MBID
+            assert result["album"] == metadata["album"]
+        else:
+            with pytest.raises(VerificationPending):
+                await service.verify(metadata)
+    assert any('release:"Album"' in query for query in searches) is (first_result == "empty")
+
+
+async def test_album_suffix_disambiguates_only_with_confirmed_release(tmp_path, monkeypatch):
+    def reply(request):
+        if "query" in request.url.params:
+            recordings = [candidate(), candidate(OTHER, releases=[{"title": "Different album"}])]
+            return httpx.Response(200, json={"count": 2, "offset": 0, "recordings": recordings})
+        return httpx.Response(200, json=candidate())
+
+    async def no_wait(_deadline):
+        pass
+
+    metadata = {key: value for key, value in METADATA.items() if key != "isrc"}
+    metadata["album"] = "Album (Bonus Track Version)"
+    async with httpx.AsyncClient(transport=httpx.MockTransport(reply)) as client:
+        service = MusicBrainzService(online_store(tmp_path), online_settings(tmp_path), client)
+        monkeypatch.setattr(service, "_wait_until", no_wait)
+        result = await service.verify(metadata)
+    assert result["recording_mbid"] == MBID
+    assert result["album"] == metadata["album"]
+
+
+async def test_album_suffix_variant_does_not_fuzzily_match_another_album(tmp_path, monkeypatch):
+    def reply(request):
+        recordings = [
+            candidate(releases=[{"title": "Some Albun"}]),
+            candidate(OTHER, releases=[{"title": "Another release"}]),
+        ]
+        return httpx.Response(200, json={"count": 2, "offset": 0, "recordings": recordings})
+
+    async def no_wait(_deadline):
+        pass
+
+    metadata = {key: value for key, value in METADATA.items() if key != "isrc"}
+    metadata["album"] = "Some Album (Deluxe Edition)"
+    async with httpx.AsyncClient(transport=httpx.MockTransport(reply)) as client:
+        service = MusicBrainzService(online_store(tmp_path), online_settings(tmp_path), client)
+        monkeypatch.setattr(service, "_wait_until", no_wait)
+        with pytest.raises(RecordingReviewRequired):
+            await service.verify(metadata)
 
 
 @pytest.mark.parametrize(

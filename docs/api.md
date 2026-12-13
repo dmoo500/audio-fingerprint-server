@@ -6,13 +6,15 @@
 
 ### Release hints on uploads
 
-When upload capabilities advertise `release_hints_version: 1`, a submission's `metadata` may include the MusicBrainz UUIDs `release_mbid` (an exact edition) and `release_group_mbid` (the group of editions). Omit them on older receivers. Use identifiers already available from the source; clients do not need to query MusicBrainz. Include the fields in the canonical document before computing its `Idempotency-Key`. The landmark format is unchanged.
+Upload capabilities advertise which optional `metadata` hints a receiver accepts. Omit a hint when its capability is absent.
 
-A supplied Recording MBID still takes the direct verification path. When the worker falls back to searching by track metadata, it tries the release scope first and checks the association on the recording before using it. Missing, incomplete or conflicting evidence falls back to ordinary matching and review. Release hints do not replace the submitted album or become recording identity. Update all replicas behind a shared gateway before using the capability.
+| Capability | Fields | Use |
+| --- | --- | --- |
+| `release_hints_version: 1` | MusicBrainz UUIDs `release_mbid` (exact edition) and `release_group_mbid` (group of editions) | When searching by track metadata, the worker tries the release scope first and checks the recording association. Missing, incomplete or conflicting evidence falls back to ordinary matching and review. The hints do not replace the submitted album or become recording identity. |
+| `album_barcode_hints_version: 1` | Valid GTIN in `album_barcode` | A complete barcode release search is used only when exactly one release has the barcode and its album name matches, including a colon-separated subtitle; the recording is confirmed separately. The barcode is not a recording identifier or published reference metadata. |
+| `track_position_hints_version: 1` | Positive integer `disc_number` (up to 999) and `track_number` (up to 9999), from the same unambiguous album association | Shown during manual review; not used to choose a recording automatically or published in reference metadata. |
 
-When capabilities advertise `album_barcode_hints_version: 1`, uploads may additionally include a valid GTIN as `metadata.album_barcode`. The server uses a complete barcode release search only when exactly one release has that barcode and its album name matches, including a colon-separated subtitle; it confirms the recording separately. The barcode is a hint, not a recording identifier; it is not included in published reference metadata. Omit it for receivers that do not advertise this capability.
-
-When capabilities advertise `track_position_hints_version: 1`, uploads may include positive integer `metadata.disc_number` (up to 999) and `metadata.track_number` (up to 9999) from the same unambiguous album association. They are shown during manual review, not used to choose a recording automatically or published in reference metadata. Omit them on older receivers.
+Use release identifiers already available from the source; clients do not need to query MusicBrainz. Include the fields in the canonical document before computing its `Idempotency-Key`. The landmark format is unchanged. A supplied Recording MBID still takes the direct verification path. Update all replicas behind a shared gateway before using the release-hint capability.
 
 ### Availability
 

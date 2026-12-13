@@ -41,6 +41,7 @@ from fingerprint_server.database.sqlite.documents import DOCUMENT_GUARDS
 from fingerprint_server.database.sqlite.landmarks import insert_landmarks
 from fingerprint_server.database.sqlite.metadata import install_projection
 from fingerprint_server.database.sqlite.migrations import SCHEMA
+from fingerprint_server.database.sqlite.reverse_index import rebuild_reference_blocks
 
 LOGGER = logging.getLogger(__name__)
 
@@ -97,7 +98,7 @@ def validate_postgres(db: psycopg.Connection, schema: str) -> tuple[str, ...]:
             FORMAT_VERSION,
             POSTINGS_VERSION,
         )
-        for provenance in (8, 9, 10, 11, 12, 13, 14, SQLITE_SCHEMA_VERSION)
+        for provenance in (8, 9, 10, 11, 12, 13, 14, 15, SQLITE_SCHEMA_VERSION)
     }:
         raise ValueError(f"Unsupported PostgreSQL format/provenance: {versions}")
     expected = {name: set(spec["columns"]) for name, spec in TABLES.items()}
@@ -210,7 +211,7 @@ def copy_landmarks(db: psycopg.Connection, target: sqlite3.Connection) -> tuple[
             'SELECT hash,reference_id,"offset" FROM landmarks ORDER BY hash,reference_id,"offset"'
         )
         while rows := cursor.fetchmany(10000):
-            insert_landmarks(target, rows)
+            insert_landmarks(target, rows, reverse_index=False)
             for fingerprint, reference_id, offset in rows:
                 digest.update(LANDMARK_ROW.pack(3, 10, fingerprint, 8, reference_id, 4, offset))
             count += len(rows)
@@ -227,6 +228,8 @@ def copy_landmarks(db: psycopg.Connection, target: sqlite3.Connection) -> tuple[
     exported_digest.update(COPY_TRAILER)
     if count != exported_count or digest.digest() != exported_digest.digest():
         raise ValueError("SQLite landmark count/checksum mismatch")
+    LOGGER.info("Building and verifying SQLite reference/hash blocks")
+    rebuild_reference_blocks(target)
     return count, digest.hexdigest()
 
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import gzip
 import logging
 import os
+import shutil
 import sqlite3
 import tempfile
 import xml.etree.ElementTree as ET
@@ -14,6 +15,7 @@ from urllib.parse import quote
 
 from audio_fingerprint import MAX_DURATION
 
+from fingerprint_server.album_names import album_lookup_names
 from fingerprint_server.async_utils import run_sync
 from fingerprint_server.musicbrainz import MetadataNotFound, MusicBrainzService, _normalized_name
 from fingerprint_server.schemas import metadata_searchable
@@ -54,7 +56,7 @@ def _validate_index(db: sqlite3.Connection) -> None:
         raise ValueError("Unsupported Discogs index")
 
 
-def build_index(dump: Path, destination: Path) -> int:
+def build_index(dump: Path, destination: Path, *, minimum_free_bytes: int = 0) -> int:
     """Build and atomically replace a local index from a complete Discogs release dump."""
     if dump.resolve() == destination.resolve():
         raise ValueError("Discogs dump and index must be different files")
@@ -79,9 +81,17 @@ def build_index(dump: Path, destination: Path) -> int:
             _, root = next(parser)
             if root.tag != "releases":
                 raise ValueError("Not a Discogs release dump")
+            releases = 0
             for event, release in parser:
                 if event != "end" or release.tag != "release":
                     continue
+                releases += 1
+                if (
+                    minimum_free_bytes
+                    and releases % 1000 == 0
+                    and shutil.disk_usage(destination.parent).free < minimum_free_bytes
+                ):
+                    raise OSError("Insufficient free space while building Discogs index")
                 album = _normalized_name(release.findtext("title", ""))
                 release_artists = _artists(release.findall("artists/artist/name"))
                 for track in release.findall("tracklist/track"):
@@ -128,18 +138,20 @@ def matches(index: Path, metadata: dict[str, Any]) -> bool:
         or not isinstance(duration, (int, float))
     ):
         return False
-    title, album = _normalized_name(title), _normalized_name(album)
-    if not title or not album:
+    title = _normalized_name(title)
+    albums = tuple(_normalized_name(value) for value in album_lookup_names(album))
+    if not title or not albums[0]:
         return False
+    album_without_edition = albums[-1]
     credits = "\x1f".join(sorted({_normalized_name(artist) for artist in artists}))
     uri = f"file:{quote(str(index.resolve()))}?mode=ro"
     with sqlite3.connect(uri, uri=True) as db:
         _validate_index(db)
         return (
             db.execute(
-                "SELECT 1 FROM tracks WHERE title=? AND artists=? AND album=? "
+                "SELECT 1 FROM tracks WHERE title=? AND artists=? AND album IN (?,?) "
                 "AND duration BETWEEN ? AND ? LIMIT 1",
-                (title, credits, album, duration - 2, duration + 2),
+                (title, credits, albums[0], album_without_edition, duration - 2, duration + 2),
             ).fetchone()
             is not None
         )

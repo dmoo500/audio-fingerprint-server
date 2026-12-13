@@ -11,6 +11,7 @@ from difflib import SequenceMatcher
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
+from fingerprint_server.album_names import album_lookup_names
 from fingerprint_server.musicbrainz_client import MusicBrainzClient
 from fingerprint_server.musicbrainz_errors import (
     EnrichmentError as EnrichmentError,
@@ -129,9 +130,17 @@ def _matches_text(left: str, right: str) -> bool:
     return SequenceMatcher(a=left, b=right).ratio() > accuracy
 
 
+def _matches_album(album: str, release: str) -> bool:
+    """Compare an album using existing fuzzy matching and exact edition-free variants."""
+    names = album_lookup_names(album)
+    return _matches_text(names[0], release) or (
+        len(names) > 1 and _normalized_name(names[1]) == _normalized_name(release)
+    )
+
+
 def _barcode_album_matches(album: str, release: str) -> bool:
     """Compare album names for a uniquely identified barcode release."""
-    if _matches_text(album, release):
+    if _matches_album(album, release):
         return True
     for short, long in ((album, release), (release, album)):
         base, separator, subtitle = long.rpartition(":")
@@ -538,7 +547,8 @@ class MusicBrainzService(MusicBrainzClient):
             if (
                 _release_evidence(candidate, metadata)
                 if has_release_hint
-                else album and any(_matches_text(album, name) for name in candidate["albums"])
+                else isinstance(album, str)
+                and any(_matches_album(album, name) for name in candidate["albums"])
             )
         }
         # A partial release list cannot rule out a competing recording on the same album.
@@ -589,7 +599,7 @@ class MusicBrainzService(MusicBrainzClient):
                     _release_evidence(hydrated["recording"], metadata)
                     if has_release_hint
                     else isinstance(album, str)
-                    and any(_matches_text(album, name) for name in hydrated["recording"]["albums"])
+                    and any(_matches_album(album, name) for name in hydrated["recording"]["albums"])
                 )
             )
         ):
@@ -604,35 +614,39 @@ class MusicBrainzService(MusicBrainzClient):
         metadata: dict[str, Any],
         candidate_ids: set[str] | None = None,
     ) -> dict[str, Any] | None:
-        scoped = await self.lookup("search", f"{query} AND release:{_search_phrase(album)}")
-        if scoped["status"] != "resolved" or not scoped["complete"]:
-            return None
-        matches = {
-            item["id"]: item
-            for item in scoped["recordings"]
-            if _metadata_matches(item, metadata, contextual=True)
-        }
-        if len(matches) != 1:
-            return None
-        identifier, candidate = next(iter(matches.items()))
-        if candidate_ids is not None and identifier not in candidate_ids:
-            return None
-        hydrated = await self.lookup("recording", identifier)
-        if (
-            hydrated["status"] != "resolved"
-            or hydrated["recording"]["id"] != identifier
-            or not _metadata_matches(hydrated["recording"], metadata, contextual=True)
-        ):
-            return None
-        recording = hydrated["recording"]
-        album_name = _normalized_name(album)
-        if not any(_normalized_name(name) == album_name for name in recording["albums"]) and not (
-            not recording["albums_complete"]
-            and any(_normalized_name(name) == album_name for name in candidate["albums"])
-        ):
-            return None
-        LOGGER.info("MusicBrainz recording %s resolved by album search", identifier)
-        return recording
+        album_names = {_normalized_name(name) for name in album_lookup_names(album)}
+        for variant in album_lookup_names(album):
+            scoped = await self.lookup("search", f"{query} AND release:{_search_phrase(variant)}")
+            if scoped["status"] == "not found" and scoped.get("complete"):
+                continue
+            if scoped["status"] != "resolved" or not scoped["complete"]:
+                return None
+            matches = {
+                item["id"]: item
+                for item in scoped["recordings"]
+                if _metadata_matches(item, metadata, contextual=True)
+            }
+            if len(matches) != 1:
+                return None
+            identifier, candidate = next(iter(matches.items()))
+            if candidate_ids is not None and identifier not in candidate_ids:
+                return None
+            hydrated = await self.lookup("recording", identifier)
+            if (
+                hydrated["status"] != "resolved"
+                or hydrated["recording"]["id"] != identifier
+                or not _metadata_matches(hydrated["recording"], metadata, contextual=True)
+            ):
+                return None
+            recording = hydrated["recording"]
+            if not any(_normalized_name(name) in album_names for name in recording["albums"]) and (
+                recording["albums_complete"]
+                or not any(_normalized_name(name) in album_names for name in candidate["albums"])
+            ):
+                return None
+            LOGGER.info("MusicBrainz recording %s resolved by album search", identifier)
+            return recording
+        return None
 
     async def _barcode_release(self, metadata: dict[str, Any]) -> str | None:
         barcode, album = metadata.get("album_barcode"), metadata.get("album")

@@ -152,6 +152,44 @@ async def test_due_missing_identifier_deletes_unused_reference_and_can_rebuild(
     assert store.match([("0" * 20, 0)])
 
 
+@pytest.mark.parametrize("damage", ["missing", "checksum"])
+async def test_damaged_reverse_index_defers_cleanup_without_stopping_worker(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, damage: str
+) -> None:
+    config = online_settings(tmp_path)
+    store = Store(config.database, True)
+    store.initialize()
+    legacy_without_identifiers(store)
+    with store.connect() as db:
+        if damage == "missing":
+            db.execute("DELETE FROM landmark_reference_blocks")
+        else:
+            payload = db.execute("SELECT payload FROM landmark_reference_blocks").fetchone()[0]
+            db.execute(
+                "UPDATE landmark_reference_blocks SET payload=?",
+                (payload[:-1] + bytes([payload[-1] ^ 1]),),
+            )
+    async with httpx.AsyncClient(transport=httpx.MockTransport(api)) as client:
+        task = asyncio.create_task(Worker(store, config, client).run())
+        try:
+            async with asyncio.timeout(5):
+                while "cleanup deferred: damaged reverse index" not in caplog.text:
+                    await asyncio.sleep(0.01)
+            assert not task.done()
+        finally:
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+    with store.connect() as db:
+        assert db.execute("SELECT count(*) FROM reference_tracks").fetchone()[0] == 1
+        assert db.execute("SELECT count(*) FROM landmark_postings").fetchone()[0] == 1
+        state, due = db.execute(
+            "SELECT state,pending_due_at FROM submissions WHERE id='legacy'"
+        ).fetchone()
+    assert state == SubmissionState.PENDING_METADATA
+    assert due > time.time()
+
+
 @pytest.mark.parametrize("dependency", ["linked", "unlinked", "published", "invalid"])
 def test_missing_identifier_preserves_references_with_dependencies(
     tmp_path: Path, dependency: str

@@ -173,6 +173,22 @@ class StoreQueueMixin(SQLiteHousekeepingMixin, SQLiteDocumentMixin, Protocol):
                 "VALUES('manual_pending_recheck','1')"
             )
 
+    def request_discogs_recheck(self, generation: str) -> bool:
+        """Request a pending pass once for a Discogs dump."""
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            added = db.execute(
+                "INSERT OR IGNORE INTO service_state(key,value) VALUES(?, '1')",
+                (f"discogs_recheck:{generation}",),
+            )
+            if not added.rowcount:
+                return False
+            db.execute(
+                "INSERT OR REPLACE INTO service_state(key,value) "
+                "VALUES('manual_pending_recheck','1')"
+            )
+            return True
+
     def take_pending_recheck(self) -> list[str] | None:
         """Atomically consume an operator request and snapshot pending submission IDs."""
         with self.connect() as db:
