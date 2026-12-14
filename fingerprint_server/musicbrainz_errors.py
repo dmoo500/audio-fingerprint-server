@@ -11,6 +11,14 @@ class VerificationPending(EnrichmentError):
     """A valid MusicBrainz result cannot yet resolve a unique complete recording."""
 
 
+class MetadataSearchUnresolved(VerificationPending):
+    """A valid MusicBrainz metadata search found no unique candidate."""
+
+
+class MetadataNotFound(MetadataSearchUnresolved):
+    """MusicBrainz did not find the supplied recording or matching metadata."""
+
+
 class RecordingReviewRequired(VerificationPending):
     """Multiple recordings matched the submission metadata."""
 

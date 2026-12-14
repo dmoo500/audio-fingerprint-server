@@ -228,9 +228,16 @@ def test_binary_match_plan_and_reference_order_are_preserved(tmp_path: Path) -> 
             ),
         )
         plan = [row["detail"] for row in db.execute("EXPLAIN QUERY PLAN " + MATCH_QUERY)]
-        assert any("SEARCH h USING COVERING INDEX" in step for step in plan)
-        assert any("SEARCH p USING PRIMARY KEY (hash_id=?)" in step for step in plan)
-        assert not any("SCAN p" in step for step in plan)
+        assert any("SEARCH h USING INDEX" in step for step in plan)
+        buffer_plan = [
+            row["detail"]
+            for row in db.execute(
+                "EXPLAIN QUERY PLAN SELECT reference_id,offset "
+                "FROM landmark_postings WHERE hash_id=?",
+                (1,),
+            )
+        ]
+        assert any("SEARCH landmark_postings USING PRIMARY KEY" in step for step in buffer_plan)
 
 
 def test_schema_ten_dictionary_upgrade_preserves_shared_hashes_and_backup(tmp_path: Path) -> None:
@@ -261,7 +268,7 @@ def test_schema_ten_dictionary_upgrade_preserves_shared_hashes_and_backup(tmp_pa
             )
         ] == before
         assert db.execute("SELECT count(*) FROM landmark_hashes").fetchone()[0] == 3
-        assert db.execute("SELECT count(*) FROM landmark_postings").fetchone()[0] == 5
+        assert db.execute("SELECT count(*) FROM landmarks").fetchone()[0] == 5
         assert db.execute("PRAGMA foreign_key_check").fetchall() == []
     backup = next(tmp_path.glob("*.pre-v10-*.bak"))
     with sqlite3.connect(backup) as db:
@@ -330,7 +337,7 @@ def test_schema_twelve_reverse_index_upgrade_preserves_and_deletes_landmarks(
             "SELECT id FROM reference_tracks WHERE reference_key='first'"
         ).fetchone()[0]
         assert delete_reference_landmarks(db, first) == 3
-        assert db.execute("SELECT count(*) FROM landmark_postings").fetchone()[0] == 3
+        assert db.execute("SELECT count(*) FROM landmarks").fetchone()[0] == 3
         assert db.execute("SELECT count(*) FROM landmark_hashes").fetchone()[0] == 2
         assert list(iter_reference_pairs(db)) == [(2, 1), (2, 2)]
         assert db.execute("PRAGMA foreign_key_check").fetchall() == []

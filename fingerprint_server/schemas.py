@@ -27,6 +27,15 @@ Text = Annotated[str, Field(max_length=500)]
 ISRC_PATTERN = r"^[A-Za-z]{2}[A-Za-z0-9]{3}[0-9]{7}$"
 
 
+def has_metadata_value(value: object) -> bool:
+    """Return whether a metadata value contains meaningful information."""
+    if isinstance(value, str):
+        return bool(value.strip())
+    if isinstance(value, list):
+        return any(isinstance(item, str) and item.strip() for item in value)
+    return bool(value)
+
+
 def metadata_searchable(metadata: object) -> bool:
     """Whether metadata supplies the title, complete artist credits and duration for search."""
     if not isinstance(metadata, Mapping):

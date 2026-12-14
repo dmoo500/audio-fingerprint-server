@@ -2,6 +2,7 @@
 
 import asyncio
 import base64
+import hashlib
 import json
 import sqlite3
 import threading
@@ -12,9 +13,10 @@ from pathlib import Path
 
 import httpx
 import pytest
+import zstandard
 from audio_fingerprint import FORMAT_ID, SAMPLE_RATE
 from audio_fingerprint.codec import encode_document
-from test_metadata_gate import use_schema_fifteen_reverse_layout
+from test_metadata_gate import use_schema_fifteen_reverse_layout, use_schema_sixteen_posting_layout
 from test_server import settings
 
 from fingerprint_server.database.codes import SubmissionState
@@ -55,6 +57,47 @@ def test_noncanonical_base64_is_preserved_without_field_conversion() -> None:
     compressed = document_storage._compress_document(raw.encode())
     assert document_storage.ZSTD_HEADER.unpack_from(compressed)[2] == 0
     assert restore_document("{}", compressed, len(raw.encode())) == raw
+
+
+def test_stronger_compression_reduces_document_size() -> None:
+    raw = json.dumps({"fingerprints": list(range(2000))}).encode()
+    compressed = document_storage._compress_document(raw)
+    previous_frame = zstandard.ZstdCompressor(level=3, write_checksum=True).compress(raw)
+    assert len(compressed) < document_storage.ZSTD_HEADER.size + len(previous_frame)
+    assert restore_document("{}", compressed, len(raw)) == raw.decode()
+
+
+def test_schema_sixteen_rechecks_optimized_documents_once(tmp_path: Path) -> None:
+    store = Store(tmp_path / "store.db")
+    store.initialize()
+    raw = submission()
+    raw_bytes = raw.encode()
+    level_three = document_storage.ZSTD_HEADER.pack(
+        document_storage.ZSTD_MAGIC, 0, 0, hashlib.sha256(raw_bytes).digest()
+    ) + zstandard.ZstdCompressor(level=3, write_checksum=True).compress(raw_bytes)
+    store.submit("item", raw, 10)
+    with store.connect() as db:
+        db.execute(
+            "UPDATE submissions SET document=json_remove(document,'$.fingerprints'),"
+            "document_compressed=?,document_bytes=?,document_chars=?,document_optimized=1",
+            (level_three, len(raw_bytes), len(raw)),
+        )
+        use_schema_sixteen_posting_layout(db)
+        db.execute("PRAGMA user_version=16")
+    store.initialize()
+    with store.connect() as db:
+        row = db.execute("SELECT document_optimized FROM submissions").fetchone()
+        assert row[0] == 0
+    assert store.compress_next_document(0) == 1
+    with store.connect() as db:
+        row = db.execute(
+            "SELECT document,document_compressed,document_bytes,document_optimized FROM submissions"
+        ).fetchone()
+        assert row[3] == 1
+        assert len(row[1]) <= len(level_three)
+        assert restore_document(row[0], row[1], row[2]) == raw
+    store.initialize()
+    assert store.compress_next_document(0) is None
 
 
 def test_schema_thirteen_upgrade_and_background_conversion(tmp_path: Path) -> None:

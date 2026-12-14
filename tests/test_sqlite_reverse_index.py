@@ -211,7 +211,7 @@ def test_schema_fifteen_upgrade_preserves_pairs_with_backup(tmp_path: Path) -> N
         db.execute("PRAGMA user_version=15")
     store.initialize()
     with store.connect() as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == DB_SCHEMA_VERSION == 16
+        assert db.execute("PRAGMA user_version").fetchone()[0] == DB_SCHEMA_VERSION
         assert list(iter_reference_pairs(db)) == expected
         assert snapshot_rows(db) == landmarks
         assert (
@@ -297,7 +297,7 @@ def test_empty_reverse_index_migrates_and_verifies(tmp_path: Path) -> None:
         db.execute("PRAGMA user_version=15")
     store.initialize()
     with store.connect() as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 16
+        assert db.execute("PRAGMA user_version").fetchone()[0] == DB_SCHEMA_VERSION
         assert verify_reference_blocks(db) == 0
 
 

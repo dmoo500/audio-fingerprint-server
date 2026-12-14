@@ -49,15 +49,17 @@ def test_sqlite_groups_keep_estimates_and_schema_context() -> None:
         "15",
         "16",
         "17",
+        "18",
+        "19",
     ]
     assert second["initial_schema"] == "Schema 12"
     assert [item["point"] for item in first["estimates"]] == ["7", "10"]
-    assert [item["point"] for item in second["comparisons"]] == ["12", "14", "17"]
+    assert [item["point"] for item in second["comparisons"]] == ["12", "14", "17", "19"]
     later = {
         **chart,
         "snapshots": [
             *chart["snapshots"],
-            *({**chart["snapshots"][-1], "label": str(number)} for number in range(18, 22)),
+            *({**chart["snapshots"][-1], "label": str(number)} for number in range(20, 22)),
         ],
     }
     assert split(later)[2]["output"] == "sqlite-db-growth-21-30.svg"
@@ -106,6 +108,13 @@ def test_before_after_comparisons_show_scope_and_measured_values() -> None:
     production = next(item for item in chart["comparisons"] if item["point"] == "12")
     points = {point["label"]: point for point in chart["snapshots"]}
     before, after = points["11"], points["12"]
+    assert (production["before_mib"], production["after_mib"]) == (
+        before["size_mib"],
+        after["size_mib"],
+    )
+    assert (before["references"], before["landmarks"]) == (after["references"], after["landmarks"])
+    production = next(item for item in chart["comparisons"] if item["point"] == "19")
+    before, after = points["18"], points["19"]
     assert (production["before_mib"], production["after_mib"]) == (
         before["size_mib"],
         after["size_mib"],

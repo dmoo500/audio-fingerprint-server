@@ -28,6 +28,7 @@ from fingerprint_server.database.postgres.schema import (
 )
 from fingerprint_server.database.sqlite.documents import restore_document
 from fingerprint_server.database.sqlite.migrations import _validate_schema
+from fingerprint_server.database.sqlite.posting_blocks import iter_all_landmarks
 
 LOGGER = logging.getLogger(__name__)
 COPY_HEADER = b"PGCOPY\n\xff\r\n\x00" + struct.pack("!ii", 0, 0)
@@ -50,7 +51,7 @@ def create_snapshot(source: Path, destination: Path) -> None:
 def validate_source(source: sqlite3.Connection) -> None:
     """Reject unsupported or structurally corrupt source snapshots."""
     version = source.execute("PRAGMA user_version").fetchone()[0]
-    if version not in (11, 12, 13, 14, 15, SQLITE_SCHEMA_VERSION):
+    if not 11 <= version <= SQLITE_SCHEMA_VERSION:
         raise ValueError(
             f"Expected SQLite schema 11 through {SQLITE_SCHEMA_VERSION}, found {version}"
         )
@@ -151,10 +152,16 @@ def copy_landmarks(source: sqlite3.Connection, target: psycopg.Connection) -> in
         ) as cp:
             cp.write(COPY_HEADER)
             buffer = bytearray()
-            for fingerprint, reference_id, offset in source.execute(
-                'SELECT hash,reference_id,"offset" FROM landmarks '
-                'ORDER BY hash,reference_id,"offset"'
-            ):
+            version = source.execute("PRAGMA user_version").fetchone()[0]
+            landmarks = (
+                iter_all_landmarks(source)
+                if version >= 17
+                else source.execute(
+                    'SELECT hash,reference_id,"offset" FROM landmarks '
+                    'ORDER BY hash,reference_id,"offset"'
+                )
+            )
+            for fingerprint, reference_id, offset in landmarks:
                 if not isinstance(fingerprint, bytes) or len(fingerprint) != 10:
                     raise ValueError("Invalid landmark fingerprint")
                 buffer.extend(LANDMARK_ROW.pack(3, 10, fingerprint, 8, reference_id, 4, offset))

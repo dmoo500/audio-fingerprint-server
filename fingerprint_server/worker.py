@@ -36,6 +36,7 @@ from fingerprint_server.schemas import (
     Submission,
     acoustic_reference_id,
     decode_submission,
+    has_metadata_value,
     metadata_complete,
 )
 from fingerprint_server.settings import Settings
@@ -74,6 +75,7 @@ class Worker:
         self._reference_check_due = time.monotonic() + 30
         self._document_cursor = 0
         self._document_check_due = time.monotonic() + 30
+        self._posting_check_due = time.monotonic() + 30
         self._cache_cursor = ""
         self._cache_cleanup_due = time.monotonic() + 30
 
@@ -94,6 +96,10 @@ class Worker:
                         len(pending_ids),
                     )
             self.manual_pending_pass = pending_ids is not None
+            compacted = 0
+            if isinstance(self.store, Store) and time.monotonic() >= self._posting_check_due:
+                compacted = await run_sync(self.store.compact_landmarks)
+                self._posting_check_due = time.monotonic() + (0 if compacted else 30)
             row = await run_sync(self.store.claim, pending_ids)
             if row is None:
                 if pending_ids is not None:
@@ -127,20 +133,21 @@ class Worker:
                 if isinstance(self.store, Store) and time.monotonic() >= self._document_check_due:
                     await self._compress_next_document(self.store)
                     continue
+                if compacted:
+                    continue
                 if self.settings.musicbrainz_enabled and not self.wakeup.is_set():
                     await self.artwork.process_one(prewarm=True)
                 try:
                     timeout: float = 1 if self.settings.service_role == "worker" else 30
                     if isinstance(self.store, Store):
                         timeout = min(
-                            timeout, max(0.1, self._document_check_due - time.monotonic())
+                            timeout,
+                            max(0.1, self._document_check_due - time.monotonic()),
+                            max(0.1, self._posting_check_due - time.monotonic()),
                         )
                     if self.settings.housekeeping_enabled:
                         timeout = min(timeout, max(0.1, self._cache_cleanup_due - time.monotonic()))
-                    await asyncio.wait_for(
-                        self.wakeup.wait(),
-                        timeout=timeout,
-                    )
+                    await asyncio.wait_for(self.wakeup.wait(), timeout=timeout)
                 except TimeoutError:
                     pass
                 continue
@@ -205,10 +212,11 @@ class Worker:
                             )
                         metadata["recording_mbid"] = old_verified["recording_mbid"]
                     for key in ("title", "artists", "album", "duration", "isrc", "recording_mbid"):
-                        if not self._present(metadata.get(key)) and self._present(old.get(key)):
-                            metadata[key] = old[key]
+                        value = old.get(key)
+                        if not has_metadata_value(metadata.get(key)) and has_metadata_value(value):
+                            metadata[key] = value
                     for key in ("title", "artists", "duration"):
-                        if self._present(old.get(key)):
+                        if has_metadata_value(old.get(key)):
                             metadata[key] = old[key]
                     selected_mbid = review["selected_mbid"] if review else None
                     if (
@@ -229,7 +237,7 @@ class Worker:
                         )
                     for key in ("title", "artists", "album", "duration", "isrc", "recording_mbid"):
                         value = old.get(key)
-                        if self._present(value) and not (
+                        if has_metadata_value(value) and not (
                             discogs_verified and key == "recording_mbid"
                         ):
                             metadata[key] = value
@@ -257,7 +265,7 @@ class Worker:
                         missing = [
                             key
                             for key in ("title", "artists", "album", "duration")
-                            if not self._present(metadata.get(key))
+                            if not has_metadata_value(metadata.get(key))
                         ]
                         reason += " after MusicBrainz verification: " + ", ".join(missing)
                     if review is not None:
@@ -449,14 +457,6 @@ class Worker:
         self._document_cursor = cursor or 0
         self._document_check_due = time.monotonic() + (5 if cursor is not None else 86400)
 
-    @staticmethod
-    def _present(value: Any) -> bool:
-        if isinstance(value, str):
-            return bool(value.strip())
-        if isinstance(value, list):
-            return any(isinstance(item, str) and item.strip() for item in value)
-        return bool(value)
-
     async def _retain_pending(
         self, row: dict[str, Any], reason: str, completed_check: bool = False
     ) -> None:
@@ -496,6 +496,5 @@ class Worker:
 
     @staticmethod
     def _http_status(error: Exception) -> str:
-        if isinstance(error, httpx.HTTPStatusError):
-            return str(error.response.status_code)
-        return "unavailable"
+        status = error.response.status_code if isinstance(error, httpx.HTTPStatusError) else None
+        return str(status) if status is not None else "unavailable"

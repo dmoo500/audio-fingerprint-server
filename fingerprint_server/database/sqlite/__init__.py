@@ -40,6 +40,7 @@ from fingerprint_server.database.sqlite.migrations import (
     METADATA_VERIFICATION_VERSION,
     initialize_database,
 )
+from fingerprint_server.database.sqlite.posting_blocks import compact_postings, iter_postings
 from fingerprint_server.database.sqlite.queue import StoreQueueMixin
 from fingerprint_server.schemas import (
     acoustic_reference_id as acoustic_reference_id,
@@ -56,9 +57,8 @@ from fingerprint_server.settings import (
 )
 
 MATCH_QUERY = """
-    SELECT p.reference_id,p.offset-q.offset AS delta,q.idx,q.offset
+    SELECT h.id,h.posting_parts,q.idx,q.offset
     FROM query q CROSS JOIN landmark_hashes h ON h.hash=q.hash
-    CROSS JOIN landmark_postings p ON p.hash_id=h.id
 """
 
 LOGGER = logging.getLogger(__name__)
@@ -352,14 +352,15 @@ class Store(StoreQueueMixin):
 
             def published_rows() -> Iterator[dict[str, Any]]:
                 for row in rows:
-                    if reference := references.get(row["reference_id"]):
-                        yield {
-                            "reference_id": reference[0],
-                            "recording_key": reference[1],
-                            "delta": row["delta"],
-                            "idx": row["idx"],
-                            "offset": row["offset"],
-                        }
+                    for reference_id, offset in iter_postings(db, row["id"], row["posting_parts"]):
+                        if reference := references.get(reference_id):
+                            yield {
+                                "reference_id": reference[0],
+                                "recording_key": reference[1],
+                                "delta": offset - row["offset"],
+                                "idx": row["idx"],
+                                "offset": row["offset"],
+                            }
 
             def read_metadata(reference_id: str) -> str:
                 return str(
@@ -370,6 +371,12 @@ class Store(StoreQueueMixin):
                 )
 
             return rank_matches(query, published_rows(), read_metadata)
+
+    def compact_landmarks(self) -> int:
+        """Merge a small batch of buffered postings into checked blocks."""
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            return compact_postings(db)
 
     @staticmethod
     def _full_coverage(document: str | None, metadata: str) -> bool:

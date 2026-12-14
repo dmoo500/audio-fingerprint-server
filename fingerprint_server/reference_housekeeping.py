@@ -19,6 +19,7 @@ from fingerprint_server.database.sqlite import Store
 from fingerprint_server.database.sqlite.documents import restore_document
 from fingerprint_server.database.sqlite.landmarks import delete_reference_landmarks
 from fingerprint_server.database.sqlite.migrations import METADATA_VERIFICATION_VERSION
+from fingerprint_server.database.sqlite.posting_blocks import PostingBlockError, iter_postings
 from fingerprint_server.database.sqlite.reverse_index import (
     ReverseIndexError,
     read_reference_hash_ids,
@@ -190,11 +191,24 @@ class ReferenceHousekeeping:
                 raise AuditDeferred(f"damaged reverse index: {err}") from None
             if len(hash_ids) > MAX_REFERENCE_LANDMARKS:
                 raise AuditDeferred("reference exceeds the landmark audit limit")
-            sql = (
-                "SELECT p.hash_id AS digest,p.offset FROM json_each(?) r "
-                "CROSS JOIN landmark_postings p ON p.hash_id=r.value AND p.reference_id=?"
-            )
-            args = (json.dumps(hash_ids), reference_id)
+            sqlite_points: set[Point] = set()
+            try:
+                for hash_id in hash_ids:
+                    row = db.execute(
+                        "SELECT posting_parts FROM landmark_hashes WHERE id=?", (hash_id,)
+                    ).fetchone()
+                    if row is None:
+                        raise AuditDeferred("reverse index names a missing hash")
+                    for reference, offset in iter_postings(db, hash_id, row[0]):
+                        if reference == reference_id:
+                            sqlite_points.add((hash_id, offset))
+                            if len(sqlite_points) > MAX_REFERENCE_LANDMARKS:
+                                raise AuditDeferred("reference exceeds the landmark audit limit")
+                    if time.monotonic() > deadline:
+                        raise AuditDeferred("reading landmarks exceeded its time budget")
+            except PostingBlockError as err:
+                raise AuditDeferred(f"damaged posting blocks: {err}") from err
+            return sqlite_points
         else:
             from fingerprint_server.database.postgres.postings import POSTINGS_VERSION
 

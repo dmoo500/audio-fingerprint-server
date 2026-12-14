@@ -13,7 +13,8 @@
       {"after": "11", "label": "Schema 13"},
       {"after": "13", "label": "Schema 14"},
       {"after": "14", "label": "Schema 15", "label_offset": 25},
-      {"after": "16", "label": "Schema 16"}
+      {"after": "16", "label": "Schema 16"},
+      {"after": "18", "label": "Schema 17"}
     ],
     "comparisons": [
       {"label": "Schema 2 - synthetic DB fixture", "point": "1", "before_mib": 16.23, "after_mib": 3.54, "source": "Synthetic migration fixture; occupied SQLite pages for the full fixture, not production."},
@@ -21,7 +22,8 @@
       {"label": "Schema 12 - offline 400-document sample", "point": "10", "before_mib": 387.00, "after_mib": 288.46, "source": "Offline sample; original document bytes versus zlib bytes plus projections, not the whole database or a completed production migration."},
       {"label": "Schema 13 - same deployed collection", "point": "12", "before_mib": 26089.98, "after_mib": 23654.91, "source": "Verified pre-upgrade backup and post-upgrade staging snapshot of the same production collection; occupied SQLite pages, excluding WAL."},
       {"label": "Schema 14 - offline 80-document DB", "point": "14", "before_mib": 57.6015625, "after_mib": 51.671875, "source": "Offline SQLite test with 80 documents; occupied pages in the small test database, not the production database or total document bytes."},
-      {"label": "Schema 16 - deployed snapshots", "point": "17", "before_mib": 23341.01, "after_mib": 18333.05, "source": "Occupied SQLite pages immediately before and after the production migration; reference and landmark counts match, but background metadata writes may have occurred after startup."}
+      {"label": "Schema 16 - deployed snapshots", "point": "17", "before_mib": 23341.01, "after_mib": 18333.05, "source": "Occupied SQLite pages immediately before and after the production migration; reference and landmark counts match, but background metadata writes may have occurred after startup."},
+      {"label": "Schema 17 - deployed offline migration", "point": "19", "before_mib": 18473.52, "after_mib": 11002.93, "source": "Occupied SQLite pages immediately before and after the production migration while services were stopped; matching reference and landmark counts, before background document recompression and without VACUUM."}
     ],
     "estimates": [
       {"label": "Schema 11 - snapshot 7", "point": "7", "saved_mib": 3176.17, "source": "Estimate only: scale the old landmark tables and new postings by landmark counts, and the new dictionary by distinct-hash counts, from the offline prototype to snapshot 7. Assumes similar storage per item and unchanged non-landmark data; not a measured migration saving."},
@@ -47,7 +49,9 @@
       {"label": "14", "size_mib": 23249.81, "references": 8774, "landmarks": 612870936, "source": "2026-12-13T04:12:02Z live SQLite schema 14 after background document conversion; one read transaction measured 7447133 pages, 1495181 free pages, 4096 bytes per page, 9179 optimized submissions, and exact counts; excludes WAL"},
       {"label": "15", "size_mib": 21210.80, "references": 8774, "landmarks": 612870936, "source": "2026-12-13T05:46:51Z live SQLite schema 15 after offline VACUUM; one read transaction measured 5430162 pages, 197 free pages, 4096 bytes per page, 9179 submissions, and exact counts; excludes WAL"},
       {"label": "16", "size_mib": 23341.01, "references": 8981, "landmarks": 625819718, "source": "2026-12-13T14:51:38Z stopped SQLite schema 15 before schema 16 migration; one read transaction measured 5975663 pages, 365 free pages, 4096 bytes per page, and exact counts; no WAL"},
-      {"label": "17", "size_mib": 18333.05, "references": 8981, "landmarks": 625819718, "source": "2026-12-13T16:38:39Z live SQLite schema 16 immediately after migration; one read transaction measured 6215291 pages, 1522029 free pages, 4096 bytes per page, and exact counts; excludes WAL"}
+      {"label": "17", "size_mib": 18333.05, "references": 8981, "landmarks": 625819718, "source": "2026-12-13T16:38:39Z live SQLite schema 16 immediately after migration; one read transaction measured 6215291 pages, 1522029 free pages, 4096 bytes per page, and exact counts; excludes WAL"},
+      {"label": "18", "size_mib": 18473.52, "references": 9121, "landmarks": 634315394, "source": "2026-12-14T03:59:19Z stopped SQLite schema 16 before schema 17 migration; 6215291 pages, 1486070 free pages, 4096 bytes per page, exact counts, no WAL"},
+      {"label": "19", "size_mib": 11002.93, "references": 9121, "landmarks": 634315394, "source": "2026-12-14T06:07:09Z stopped SQLite schema 17 after migration and before startup; 6215291 pages, 3398542 free pages, 4096 bytes per page, exact counts, no WAL or VACUUM"}
     ]
   },
   "psql": {

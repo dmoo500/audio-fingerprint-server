@@ -6,8 +6,6 @@ import json
 import logging
 import math
 import re
-import unicodedata
-from difflib import SequenceMatcher
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
@@ -17,21 +15,28 @@ from fingerprint_server.musicbrainz_errors import (
     EnrichmentError as EnrichmentError,
 )
 from fingerprint_server.musicbrainz_errors import (
-    MissingIdentifierVerification as MissingIdentifierVerification,
+    MetadataNotFound,
+    MetadataSearchUnresolved,
+    MissingIdentifierVerification,
+    RecordingReviewRequired,
+    UnresolvableVerification,
+    VerificationPending,
 )
 from fingerprint_server.musicbrainz_errors import (
     MusicBrainzUnavailable as MusicBrainzUnavailable,
 )
-from fingerprint_server.musicbrainz_errors import (
-    RecordingReviewRequired as RecordingReviewRequired,
+from fingerprint_server.musicbrainz_matching import (
+    _audiodb_candidate,
+    _barcode_album_matches,
+    _live_album_matches,
+    _matches_album,
+    _metadata_matches,
+    _normalized_name,
+    _release_evidence,
+    _search_phrase,
+    recording_matches,
 )
-from fingerprint_server.musicbrainz_errors import (
-    UnresolvableVerification as UnresolvableVerification,
-)
-from fingerprint_server.musicbrainz_errors import (
-    VerificationPending as VerificationPending,
-)
-from fingerprint_server.schemas import ISRC_PATTERN, metadata_searchable
+from fingerprint_server.schemas import ISRC_PATTERN, has_metadata_value, metadata_searchable
 
 if TYPE_CHECKING:
     import httpx
@@ -41,195 +46,6 @@ if TYPE_CHECKING:
     from fingerprint_server.settings import Settings
 
 LOGGER = logging.getLogger(__name__)
-
-
-class _MetadataSearchUnresolved(VerificationPending):
-    """A valid MusicBrainz metadata search found no unique candidate."""
-
-
-class MetadataNotFound(_MetadataSearchUnresolved):
-    """MusicBrainz did not find the supplied recording or matching metadata."""
-
-
-def _normalized_name(value: str) -> str:
-    return "".join(char for char in unicodedata.normalize("NFKD", value.lower()) if char.isalnum())
-
-
-def _release_evidence(recording: dict[str, Any], metadata: dict[str, Any]) -> bool:
-    """Match the supplied release and group against the same MusicBrainz release."""
-    release = str(UUID(value)) if (value := metadata.get("release_mbid")) else None
-    group = str(UUID(value)) if (value := metadata.get("release_group_mbid")) else None
-    return any(
-        (not release or release == release_id) and (not group or group == group_id)
-        for release_id, group_id in recording["release_ids"]
-    )
-
-
-def _metadata_matches(
-    recording: dict[str, Any], metadata: dict[str, Any], *, contextual: bool = False
-) -> bool:
-    """Require exact normalized credits/title, explicit duration and no version ambiguity."""
-    title = metadata.get("title")
-    artists = metadata.get("artists")
-    duration = metadata.get("duration")
-    length = recording.get("length")
-    credits = recording.get("artists", [])
-    if (
-        not isinstance(title, str)
-        or not _normalized_name(title)
-        or not isinstance(artists, list)
-        or not artists
-        or any(not isinstance(artist, str) or not _normalized_name(artist) for artist in artists)
-        or isinstance(duration, bool)
-        or not isinstance(duration, (int, float))
-        or not math.isfinite(duration)
-        or duration <= 0
-        or type(length) is not int
-        or abs(length - duration * 1000) > 2000
-    ):
-        return False
-    version = recording.get("disambiguation", "")
-    if contextual:
-        expected = {_normalized_name(artist) for artist in artists}
-        alternatives = recording["credit_names"]
-        if len(artists) != len(alternatives) or not all(
-            _normalized_name(artist) in {_normalized_name(name) for name in names}
-            for artist, names in zip(artists, alternatives, strict=True)
-        ):
-            if expected != {_normalized_name(name) for name in credits}:
-                return False
-        candidate_title = recording.get("title", "")
-        return bool(candidate_title) and _normalized_name(title) == _normalized_name(
-            f"{candidate_title} {version}"
-            if version and not _normalized_name(candidate_title).endswith(_normalized_name(version))
-            else candidate_title
-        )
-    if version != "":
-        return False
-    return _normalized_name(title) == _normalized_name(recording.get("title", "")) and {
-        _normalized_name(artist) for artist in artists
-    } == {_normalized_name(artist) for artist in credits}
-
-
-def _search_phrase(value: str) -> str:
-    return '"' + re.sub(r'([+\-&|!(){}\[\]^"~*?:\\/])', r"\\\1", value) + '"'
-
-
-def _matches_text(left: str, right: str) -> bool:
-    """Compare names using a lightweight approximation of MA's loose comparison."""
-    left, right = left.strip().lower(), right.strip().lower()
-    if not left or not right or abs(len(left) - len(right)) > 4:
-        return False
-    left = left.replace(" & ", " and ")
-    right = right.replace(" & ", " and ")
-    normalized_left = _normalized_name(left)
-    normalized_right = _normalized_name(right)
-    if normalized_left == normalized_right:
-        return True
-    accuracy = 0.9 if len(left) + len(right) > 18 else 0.8
-    return SequenceMatcher(a=left, b=right).ratio() > accuracy
-
-
-def _matches_album(album: str, release: str) -> bool:
-    """Compare an album using existing fuzzy matching and exact edition-free variants."""
-    names = album_lookup_names(album)
-    return _matches_text(names[0], release) or (
-        len(names) > 1 and _normalized_name(names[1]) == _normalized_name(release)
-    )
-
-
-def _barcode_album_matches(album: str, release: str) -> bool:
-    """Compare album names for a uniquely identified barcode release."""
-    if _matches_album(album, release):
-        return True
-    for short, long in ((album, release), (release, album)):
-        base, separator, subtitle = long.rpartition(":")
-        if (
-            separator
-            and subtitle.strip()
-            and _normalized_name(base)
-            and _normalized_name(short) == _normalized_name(base)
-        ):
-            return True
-    return False
-
-
-def _live_album_matches(recording: dict[str, Any], metadata: dict[str, Any]) -> bool:
-    """Match the specific live-album disambiguation against the supplied album."""
-    album = metadata.get("album")
-    version = recording.get("disambiguation", "")
-    if not isinstance(album, str) or not re.search(r"\blive\b", album, re.IGNORECASE):
-        return False
-    live = re.fullmatch(r"\s*live\s*,\s*(.+?)\s*", version, re.IGNORECASE)
-    return bool(
-        live
-        and _normalized_name(live[1]) == _normalized_name(album)
-        and _metadata_matches({**recording, "disambiguation": ""}, metadata, contextual=True)
-    )
-
-
-def recording_matches(recording: dict[str, Any], metadata: dict[str, Any]) -> bool:
-    """Match a reused ISRC against supplied title, artists and available duration."""
-    title = metadata.get("title")
-    artists = metadata.get("artists")
-    if not isinstance(title, str) or not isinstance(artists, list) or not artists:
-        return False
-    candidate_title = recording.get("title")
-    candidate_artists = recording.get("artist_names", recording.get("artists", []))
-    if not isinstance(candidate_title, str) or not _matches_text(title, candidate_title):
-        return False
-    if not any(
-        isinstance(artist, str) and isinstance(candidate, str) and _matches_text(artist, candidate)
-        for artist in artists
-        for candidate in candidate_artists
-    ):
-        return False
-    length = recording.get("length")
-    duration = metadata.get("duration")
-    return length is None or duration is None or abs(length - duration * 1000) <= 8000
-
-
-def _present(value: Any) -> bool:
-    if isinstance(value, str):
-        return bool(value.strip())
-    if isinstance(value, list):
-        return any(isinstance(item, str) and item.strip() for item in value)
-    return bool(value)
-
-
-def _audiodb_candidate(candidate: dict[str, Any], metadata: dict[str, Any]) -> str | None:
-    """Accept an exact TheAudioDB candidate only as a recording lookup hint."""
-    for field, expected in (
-        ("strTrack", metadata["title"]),
-        ("strArtist", metadata["artists"][0]),
-        ("strAlbum", metadata["album"]),
-    ):
-        value = candidate.get(field)
-        if (
-            not isinstance(value, str)
-            or len(value) > 500
-            or not _normalized_name(value)
-            or _normalized_name(value) != _normalized_name(expected)
-        ):
-            return None
-    length = candidate.get("intDuration")
-    if isinstance(length, str) and len(length) <= 10 and length.isascii() and length.isdigit():
-        length = int(length)
-    if type(length) is not int or length <= 0 or abs(length - metadata["duration"] * 1000) > 2000:
-        return None
-    isrc = candidate.get("strISRC")
-    if isrc and (
-        not isinstance(isrc, str)
-        or (metadata.get("isrc") and isrc.upper() != metadata["isrc"].upper())
-    ):
-        return None
-    identifier = candidate.get("strMusicBrainzID")
-    if not isinstance(identifier, str) or len(identifier) > 36:
-        return None
-    try:
-        return str(UUID(identifier))
-    except ValueError:
-        return None
 
 
 class MusicBrainzService(MusicBrainzClient):
@@ -263,9 +79,7 @@ class MusicBrainzService(MusicBrainzClient):
             self.batch_recordings.clear()
             self.batch_submissions = {row["id"] for row in rows[:20]}
             return
-        query = " OR ".join(
-            f"{kind}:{_search_phrase(value)}" for kind, value in sorted(identifiers)
-        )
+        query = " OR ".join(f"{kind}:{_search_phrase(key)}" for kind, key in sorted(identifiers))
         response = await self.lookup("batch", query)
         self.batch_recordings.clear()
         self.batch_submissions = {row["id"] for row in rows[:20]}
@@ -370,7 +184,7 @@ class MusicBrainzService(MusicBrainzClient):
         assert recording is not None
         result = dict(metadata)
         for field in ("title", "artists", "album", "recording_mbid"):
-            if not _present(result.get(field)):
+            if not has_metadata_value(result.get(field)):
                 value = recording["id"] if field == "recording_mbid" else recording.get(field)
                 if value:
                     result[field] = value
@@ -385,7 +199,7 @@ class MusicBrainzService(MusicBrainzClient):
         """Resolve exactly one complete metadata candidate, then verify its recording lookup."""
         try:
             return await self._search_metadata(metadata)
-        except _MetadataSearchUnresolved as err:
+        except MetadataSearchUnresolved as err:
             if self.audiodb is None or (not use_audiodb and isinstance(err, MetadataNotFound)):
                 raise
             album = metadata.get("album")
@@ -522,7 +336,7 @@ class MusicBrainzService(MusicBrainzClient):
             ):
                 if recording := await self._search_album(query, album, metadata):
                     return recording
-            raise _MetadataSearchUnresolved("MusicBrainz metadata search missing or incomplete")
+            raise MetadataSearchUnresolved("MusicBrainz metadata search missing or incomplete")
         candidates = {
             candidate["id"]: candidate
             for candidate in response["recordings"]
@@ -535,7 +349,7 @@ class MusicBrainzService(MusicBrainzClient):
                 or not candidate.get("length")
                 for candidate in response["recordings"]
             ):
-                raise _MetadataSearchUnresolved(
+                raise MetadataSearchUnresolved(
                     "MusicBrainz metadata search has incomplete recordings"
                 )
             raise MetadataNotFound("MusicBrainz metadata search found no matching recording")

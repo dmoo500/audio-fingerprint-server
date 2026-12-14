@@ -8,6 +8,7 @@ import logging
 import sqlite3
 import struct
 from collections.abc import Iterable, Iterator, Sequence
+from contextlib import contextmanager
 
 LOGGER = logging.getLogger(__name__)
 BLOCK_VERSION = 1
@@ -190,11 +191,8 @@ def build_reference_blocks(db: sqlite3.Connection, query: str) -> int:
 def rebuild_reference_blocks(db: sqlite3.Connection) -> int:
     """Rebuild every block from the landmark postings and verify the result."""
     db.execute("DELETE FROM landmark_reference_blocks")
-    count = build_reference_blocks(
-        db,
-        "SELECT reference_id,hash_id FROM landmark_postings "
-        "GROUP BY reference_id,hash_id ORDER BY reference_id,hash_id",
-    )
+    with _posting_pairs(db) as query:
+        count = build_reference_blocks(db, query)
     verify_reference_blocks(db)
     return count
 
@@ -205,16 +203,56 @@ def verify_reference_blocks(db: sqlite3.Connection) -> int:
 
     :param db: Connection to a schema 16 database; expensive on large collections.
     """
-    expected = db.execute(
-        "SELECT reference_id,hash_id FROM landmark_postings "
-        "GROUP BY reference_id,hash_id ORDER BY reference_id,hash_id"
+    with _posting_pairs(db) as query:
+        expected = db.execute(query)
+        count = 0
+        for pair, actual in itertools.zip_longest(expected, iter_reference_pairs(db)):
+            if pair is None or actual is None or tuple(pair) != actual:
+                raise ReverseIndexError("Reverse index does not match landmark postings")
+            count += 1
+        return count
+
+
+@contextmanager
+def _posting_pairs(db: sqlite3.Connection) -> Iterator[str]:
+    if not db.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='landmark_posting_blocks'"
+    ).fetchone():
+        yield (
+            "SELECT reference_id,hash_id FROM landmark_postings "
+            "GROUP BY reference_id,hash_id ORDER BY reference_id,hash_id"
+        )
+        return
+    if (
+        not db.execute("SELECT 1 FROM landmark_posting_blocks LIMIT 1").fetchone()
+        and not db.execute("SELECT 1 FROM landmark_hashes WHERE posting_parts>0 LIMIT 1").fetchone()
+    ):
+        yield (
+            "SELECT reference_id,hash_id FROM landmark_postings "
+            "GROUP BY reference_id,hash_id ORDER BY reference_id,hash_id"
+        )
+        return
+    from fingerprint_server.database.sqlite.posting_blocks import iter_postings
+
+    db.execute(
+        "CREATE TEMP TABLE posting_reference_pairs(reference_id INTEGER NOT NULL,"
+        "hash_id INTEGER NOT NULL,PRIMARY KEY(reference_id,hash_id)) WITHOUT ROWID"
     )
-    count = 0
-    for pair, actual in itertools.zip_longest(expected, iter_reference_pairs(db)):
-        if pair is None or actual is None or tuple(pair) != actual:
-            raise ReverseIndexError("Reverse index does not match landmark postings")
-        count += 1
-    return count
+    try:
+        hashes = db.execute("SELECT id,posting_parts FROM landmark_hashes ORDER BY id")
+        for hash_id, parts in hashes:
+            previous = None
+            for reference, _offset in iter_postings(db, hash_id, parts):
+                if reference != previous:
+                    db.execute(
+                        "INSERT INTO posting_reference_pairs VALUES(?,?)", (reference, hash_id)
+                    )
+                    previous = reference
+        yield (
+            "SELECT reference_id,hash_id FROM posting_reference_pairs ORDER BY reference_id,hash_id"
+        )
+    finally:
+        db.execute("DROP TABLE posting_reference_pairs")
 
 
 def _blocks(

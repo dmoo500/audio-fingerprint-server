@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1300" height="970" viewBox="0 0 1300 970" role="img" aria-labelledby="title description">
+<svg xmlns="http://www.w3.org/2000/svg" width="1300" height="1012" viewBox="0 0 1300 1012" role="img" aria-labelledby="title description">
 <title id="title">SQLite DB Growth - snapshots 11-20</title>
-<desc id="description">11: 26,089.98 MiB, 8,663 stored references, 606,060,062 landmarks.; 12: 23,654.91 MiB, 8,663 stored references, 606,060,062 landmarks.; 13: 23,791.51 MiB, 8,722 stored references, 609,705,356 landmarks.; 14: 23,249.81 MiB, 8,774 stored references, 612,870,936 landmarks.; 15: 21,210.80 MiB, 8,774 stored references, 612,870,936 landmarks.; 16: 23,341.01 MiB, 8,981 stored references, 625,819,718 landmarks.; 17: 18,333.05 MiB, 8,981 stored references, 625,819,718 landmarks. Landmark labels are rounded to the nearest ten thousand; exact values are in this description and the point tooltips. Dashed vertical lines mark schema changes between snapshots, not exact times: Schema 13 after snapshot 11; Schema 14 after snapshot 13; Schema 15 after snapshot 14; Schema 16 after snapshot 16. Separately measured before-and-after comparisons use different scopes and include offline experiments; do not compare them with one another: Schema 13 - same deployed collection: 26,089.98 to 23,654.91 MiB; Schema 14 - offline 80-document DB: 57.60 to 51.67 MiB; Schema 16 - deployed snapshots: 23,341.01 to 18,333.05 MiB.</desc>
-<rect width="1300" height="970" fill="#ffffff"/>
+<desc id="description">11: 26,089.98 MiB, 8,663 stored references, 606,060,062 landmarks.; 12: 23,654.91 MiB, 8,663 stored references, 606,060,062 landmarks.; 13: 23,791.51 MiB, 8,722 stored references, 609,705,356 landmarks.; 14: 23,249.81 MiB, 8,774 stored references, 612,870,936 landmarks.; 15: 21,210.80 MiB, 8,774 stored references, 612,870,936 landmarks.; 16: 23,341.01 MiB, 8,981 stored references, 625,819,718 landmarks.; 17: 18,333.05 MiB, 8,981 stored references, 625,819,718 landmarks.; 18: 18,473.52 MiB, 9,121 stored references, 634,315,394 landmarks.; 19: 11,002.93 MiB, 9,121 stored references, 634,315,394 landmarks. Landmark labels are rounded to the nearest ten thousand; exact values are in this description and the point tooltips. Dashed vertical lines mark schema changes between snapshots, not exact times: Schema 13 after snapshot 11; Schema 14 after snapshot 13; Schema 15 after snapshot 14; Schema 16 after snapshot 16; Schema 17 after snapshot 18. Separately measured before-and-after comparisons use different scopes and include offline experiments; do not compare them with one another: Schema 13 - same deployed collection: 26,089.98 to 23,654.91 MiB; Schema 14 - offline 80-document DB: 57.60 to 51.67 MiB; Schema 16 - deployed snapshots: 23,341.01 to 18,333.05 MiB; Schema 17 - deployed offline migration: 18,473.52 to 11,002.93 MiB.</desc>
+<rect width="1300" height="1012" fill="#ffffff"/>
 <g font-family="sans-serif" fill="#222222">
 <text x="650" y="32" font-size="23" font-weight="bold" text-anchor="middle">SQLite DB Growth - snapshots 11-20</text>
 <text x="650" y="58" font-size="14" text-anchor="middle">Occupied pages; excludes WAL</text>
@@ -10,31 +10,37 @@
 <path d="M300 360.0H1250" stroke="#dddddd"/>
 <path d="M300 120H1250" stroke="#dddddd"/>
 <text x="340.00" y="112" fill="#555555" font-size="12" text-anchor="middle">Schema 12</text>
-<path class="schema-change" d="M411.67 120V600" stroke="#777777" stroke-width="1" stroke-dasharray="4 5"><title>Schema 13: between snapshots 11 and 12</title></path>
-<text x="411.67" y="112" fill="#555555" font-size="12" text-anchor="middle">Schema 13</text>
-<path class="schema-change" d="M698.33 120V600" stroke="#777777" stroke-width="1" stroke-dasharray="4 5"><title>Schema 14: between snapshots 13 and 14</title></path>
-<text x="698.33" y="112" fill="#555555" font-size="12" text-anchor="middle">Schema 14</text>
-<path class="schema-change" d="M841.67 120V600" stroke="#777777" stroke-width="1" stroke-dasharray="4 5"><title>Schema 15: between snapshots 14 and 15</title></path>
-<text x="841.67" y="95" fill="#555555" font-size="12" text-anchor="middle">Schema 15</text>
-<path class="schema-change" d="M1128.33 120V600" stroke="#777777" stroke-width="1" stroke-dasharray="4 5"><title>Schema 16: between snapshots 16 and 17</title></path>
-<text x="1128.33" y="112" fill="#555555" font-size="12" text-anchor="middle">Schema 16</text>
+<path class="schema-change" d="M393.75 120V600" stroke="#777777" stroke-width="1" stroke-dasharray="4 5"><title>Schema 13: between snapshots 11 and 12</title></path>
+<text x="393.75" y="112" fill="#555555" font-size="12" text-anchor="middle">Schema 13</text>
+<path class="schema-change" d="M608.75 120V600" stroke="#777777" stroke-width="1" stroke-dasharray="4 5"><title>Schema 14: between snapshots 13 and 14</title></path>
+<text x="608.75" y="112" fill="#555555" font-size="12" text-anchor="middle">Schema 14</text>
+<path class="schema-change" d="M716.25 120V600" stroke="#777777" stroke-width="1" stroke-dasharray="4 5"><title>Schema 15: between snapshots 14 and 15</title></path>
+<text x="716.25" y="95" fill="#555555" font-size="12" text-anchor="middle">Schema 15</text>
+<path class="schema-change" d="M931.25 120V600" stroke="#777777" stroke-width="1" stroke-dasharray="4 5"><title>Schema 16: between snapshots 16 and 17</title></path>
+<text x="931.25" y="112" fill="#555555" font-size="12" text-anchor="middle">Schema 16</text>
+<path class="schema-change" d="M1146.25 120V600" stroke="#777777" stroke-width="1" stroke-dasharray="4 5"><title>Schema 17: between snapshots 18 and 19</title></path>
+<text x="1146.25" y="112" fill="#555555" font-size="12" text-anchor="middle">Schema 17</text>
 <text x="55" y="106" fill="#1769aa" font-size="13" text-anchor="middle">MiB</text>
 <text x="55" y="604" fill="#1769aa" font-size="12" text-anchor="middle">0</text>
 <text x="55" y="364.0" fill="#1769aa" font-size="12" text-anchor="middle">15,000</text>
 <text x="55" y="124" fill="#1769aa" font-size="12" text-anchor="middle">30,000</text>
-<path d="M340.00 182.56L483.33 221.52" fill="none" stroke="#1769aa" stroke-width="3"/>
-<path d="M483.33 221.52L626.67 219.34" fill="none" stroke="#1769aa" stroke-width="3"/>
-<path d="M626.67 219.34L770.00 228.00" fill="none" stroke="#1769aa" stroke-width="3"/>
-<path d="M770.00 228.00L913.33 260.63" fill="none" stroke="#1769aa" stroke-width="3"/>
-<path d="M913.33 260.63L1056.67 226.54" fill="none" stroke="#1769aa" stroke-width="3"/>
-<path d="M1056.67 226.54L1200.00 306.67" fill="none" stroke="#1769aa" stroke-width="3"/>
+<path d="M340.00 182.56L447.50 221.52" fill="none" stroke="#1769aa" stroke-width="3"/>
+<path d="M447.50 221.52L555.00 219.34" fill="none" stroke="#1769aa" stroke-width="3"/>
+<path d="M555.00 219.34L662.50 228.00" fill="none" stroke="#1769aa" stroke-width="3"/>
+<path d="M662.50 228.00L770.00 260.63" fill="none" stroke="#1769aa" stroke-width="3"/>
+<path d="M770.00 260.63L877.50 226.54" fill="none" stroke="#1769aa" stroke-width="3"/>
+<path d="M877.50 226.54L985.00 306.67" fill="none" stroke="#1769aa" stroke-width="3"/>
+<path d="M985.00 306.67L1092.50 304.42" fill="none" stroke="#1769aa" stroke-width="3"/>
+<path d="M1092.50 304.42L1200.00 423.95" fill="none" stroke="#1769aa" stroke-width="3"/>
 <circle cx="340.00" cy="182.56" r="5" fill="#1769aa" stroke="#1769aa" stroke-width="2"><title>11: 26,089.98</title></circle>
-<circle cx="483.33" cy="221.52" r="5" fill="#1769aa" stroke="#1769aa" stroke-width="2"><title>12: 23,654.91</title></circle>
-<circle cx="626.67" cy="219.34" r="5" fill="#1769aa" stroke="#1769aa" stroke-width="2"><title>13: 23,791.51</title></circle>
-<circle cx="770.00" cy="228.00" r="5" fill="#1769aa" stroke="#1769aa" stroke-width="2"><title>14: 23,249.81</title></circle>
-<circle cx="913.33" cy="260.63" r="5" fill="#1769aa" stroke="#1769aa" stroke-width="2"><title>15: 21,210.8</title></circle>
-<circle cx="1056.67" cy="226.54" r="5" fill="#1769aa" stroke="#1769aa" stroke-width="2"><title>16: 23,341.01</title></circle>
-<circle cx="1200.00" cy="306.67" r="5" fill="#1769aa" stroke="#1769aa" stroke-width="2"><title>17: 18,333.05</title></circle>
+<circle cx="447.50" cy="221.52" r="5" fill="#1769aa" stroke="#1769aa" stroke-width="2"><title>12: 23,654.91</title></circle>
+<circle cx="555.00" cy="219.34" r="5" fill="#1769aa" stroke="#1769aa" stroke-width="2"><title>13: 23,791.51</title></circle>
+<circle cx="662.50" cy="228.00" r="5" fill="#1769aa" stroke="#1769aa" stroke-width="2"><title>14: 23,249.81</title></circle>
+<circle cx="770.00" cy="260.63" r="5" fill="#1769aa" stroke="#1769aa" stroke-width="2"><title>15: 21,210.8</title></circle>
+<circle cx="877.50" cy="226.54" r="5" fill="#1769aa" stroke="#1769aa" stroke-width="2"><title>16: 23,341.01</title></circle>
+<circle cx="985.00" cy="306.67" r="5" fill="#1769aa" stroke="#1769aa" stroke-width="2"><title>17: 18,333.05</title></circle>
+<circle cx="1092.50" cy="304.42" r="5" fill="#1769aa" stroke="#1769aa" stroke-width="2"><title>18: 18,473.52</title></circle>
+<circle cx="1200.00" cy="423.95" r="5" fill="#1769aa" stroke="#1769aa" stroke-width="2"><title>19: 11,002.93</title></circle>
 <text x="300" y="710" fill="#1769aa" font-size="15" font-weight="bold">SQLite space (MiB)</text>
 <text x="300" y="734" font-size="14">11: 26,089.98</text>
 <text x="300" y="756" font-size="14">12: 23,654.91</text>
@@ -43,23 +49,29 @@
 <text x="300" y="822" font-size="14">15: 21,210.80</text>
 <text x="300" y="844" font-size="14">16: 23,341.01</text>
 <text x="300" y="866" font-size="14">17: 18,333.05</text>
+<text x="300" y="888" font-size="14">18: 18,473.52</text>
+<text x="300" y="910" font-size="14">19: 11,002.93</text>
 <text x="145" y="106" fill="#1b6d38" font-size="13" text-anchor="middle">References</text>
 <text x="145" y="604" fill="#1b6d38" font-size="12" text-anchor="middle">0</text>
-<text x="145" y="364.0" fill="#1b6d38" font-size="12" text-anchor="middle">4,500</text>
-<text x="145" y="124" fill="#1b6d38" font-size="12" text-anchor="middle">9,000</text>
-<path d="M340.00 137.97L483.33 137.97" fill="none" stroke="#1b6d38" stroke-width="3"/>
-<path d="M483.33 137.97L626.67 134.83" fill="none" stroke="#1b6d38" stroke-width="3"/>
-<path d="M626.67 134.83L770.00 132.05" fill="none" stroke="#1b6d38" stroke-width="3"/>
-<path d="M770.00 132.05L913.33 132.05" fill="none" stroke="#1b6d38" stroke-width="3"/>
-<path d="M913.33 132.05L1056.67 121.01" fill="none" stroke="#1b6d38" stroke-width="3"/>
-<path d="M1056.67 121.01L1200.00 121.01" fill="none" stroke="#1b6d38" stroke-width="3"/>
-<circle cx="340.00" cy="137.97" r="5" fill="#1b6d38" stroke="#1b6d38" stroke-width="2"><title>11: 8,663</title></circle>
-<circle cx="483.33" cy="137.97" r="5" fill="#1b6d38" stroke="#1b6d38" stroke-width="2"><title>12: 8,663</title></circle>
-<circle cx="626.67" cy="134.83" r="5" fill="#1b6d38" stroke="#1b6d38" stroke-width="2"><title>13: 8,722</title></circle>
-<circle cx="770.00" cy="132.05" r="5" fill="#1b6d38" stroke="#1b6d38" stroke-width="2"><title>14: 8,774</title></circle>
-<circle cx="913.33" cy="132.05" r="5" fill="#1b6d38" stroke="#1b6d38" stroke-width="2"><title>15: 8,774</title></circle>
-<circle cx="1056.67" cy="121.01" r="5" fill="#1b6d38" stroke="#1b6d38" stroke-width="2"><title>16: 8,981</title></circle>
-<circle cx="1200.00" cy="121.01" r="5" fill="#1b6d38" stroke="#1b6d38" stroke-width="2"><title>17: 8,981</title></circle>
+<text x="145" y="364.0" fill="#1b6d38" font-size="12" text-anchor="middle">5,000</text>
+<text x="145" y="124" fill="#1b6d38" font-size="12" text-anchor="middle">10,000</text>
+<path d="M340.00 184.18L447.50 184.18" fill="none" stroke="#1b6d38" stroke-width="3"/>
+<path d="M447.50 184.18L555.00 181.34" fill="none" stroke="#1b6d38" stroke-width="3"/>
+<path d="M555.00 181.34L662.50 178.85" fill="none" stroke="#1b6d38" stroke-width="3"/>
+<path d="M662.50 178.85L770.00 178.85" fill="none" stroke="#1b6d38" stroke-width="3"/>
+<path d="M770.00 178.85L877.50 168.91" fill="none" stroke="#1b6d38" stroke-width="3"/>
+<path d="M877.50 168.91L985.00 168.91" fill="none" stroke="#1b6d38" stroke-width="3"/>
+<path d="M985.00 168.91L1092.50 162.19" fill="none" stroke="#1b6d38" stroke-width="3"/>
+<path d="M1092.50 162.19L1200.00 162.19" fill="none" stroke="#1b6d38" stroke-width="3"/>
+<circle cx="340.00" cy="184.18" r="5" fill="#1b6d38" stroke="#1b6d38" stroke-width="2"><title>11: 8,663</title></circle>
+<circle cx="447.50" cy="184.18" r="5" fill="#1b6d38" stroke="#1b6d38" stroke-width="2"><title>12: 8,663</title></circle>
+<circle cx="555.00" cy="181.34" r="5" fill="#1b6d38" stroke="#1b6d38" stroke-width="2"><title>13: 8,722</title></circle>
+<circle cx="662.50" cy="178.85" r="5" fill="#1b6d38" stroke="#1b6d38" stroke-width="2"><title>14: 8,774</title></circle>
+<circle cx="770.00" cy="178.85" r="5" fill="#1b6d38" stroke="#1b6d38" stroke-width="2"><title>15: 8,774</title></circle>
+<circle cx="877.50" cy="168.91" r="5" fill="#1b6d38" stroke="#1b6d38" stroke-width="2"><title>16: 8,981</title></circle>
+<circle cx="985.00" cy="168.91" r="5" fill="#1b6d38" stroke="#1b6d38" stroke-width="2"><title>17: 8,981</title></circle>
+<circle cx="1092.50" cy="162.19" r="5" fill="#1b6d38" stroke="#1b6d38" stroke-width="2"><title>18: 9,121</title></circle>
+<circle cx="1200.00" cy="162.19" r="5" fill="#1b6d38" stroke="#1b6d38" stroke-width="2"><title>19: 9,121</title></circle>
 <text x="490" y="710" fill="#1b6d38" font-size="15" font-weight="bold">Stored references</text>
 <text x="490" y="734" font-size="14">11: 8,663</text>
 <text x="490" y="756" font-size="14">12: 8,663</text>
@@ -68,23 +80,29 @@
 <text x="490" y="822" font-size="14">15: 8,774</text>
 <text x="490" y="844" font-size="14">16: 8,981</text>
 <text x="490" y="866" font-size="14">17: 8,981</text>
+<text x="490" y="888" font-size="14">18: 9,121</text>
+<text x="490" y="910" font-size="14">19: 9,121</text>
 <text x="245" y="106" fill="#b65c00" font-size="13" text-anchor="middle">Landmarks</text>
 <text x="245" y="604" fill="#b65c00" font-size="12" text-anchor="middle">0M</text>
 <text x="245" y="364.0" fill="#b65c00" font-size="12" text-anchor="middle">350M</text>
 <text x="245" y="124" fill="#b65c00" font-size="12" text-anchor="middle">700M</text>
-<path d="M340.00 184.42L483.33 184.42" fill="none" stroke="#b65c00" stroke-width="3"/>
-<path d="M483.33 184.42L626.67 181.92" fill="none" stroke="#b65c00" stroke-width="3"/>
-<path d="M626.67 181.92L770.00 179.75" fill="none" stroke="#b65c00" stroke-width="3"/>
-<path d="M770.00 179.75L913.33 179.75" fill="none" stroke="#b65c00" stroke-width="3"/>
-<path d="M913.33 179.75L1056.67 170.87" fill="none" stroke="#b65c00" stroke-width="3"/>
-<path d="M1056.67 170.87L1200.00 170.87" fill="none" stroke="#b65c00" stroke-width="3"/>
+<path d="M340.00 184.42L447.50 184.42" fill="none" stroke="#b65c00" stroke-width="3"/>
+<path d="M447.50 184.42L555.00 181.92" fill="none" stroke="#b65c00" stroke-width="3"/>
+<path d="M555.00 181.92L662.50 179.75" fill="none" stroke="#b65c00" stroke-width="3"/>
+<path d="M662.50 179.75L770.00 179.75" fill="none" stroke="#b65c00" stroke-width="3"/>
+<path d="M770.00 179.75L877.50 170.87" fill="none" stroke="#b65c00" stroke-width="3"/>
+<path d="M877.50 170.87L985.00 170.87" fill="none" stroke="#b65c00" stroke-width="3"/>
+<path d="M985.00 170.87L1092.50 165.04" fill="none" stroke="#b65c00" stroke-width="3"/>
+<path d="M1092.50 165.04L1200.00 165.04" fill="none" stroke="#b65c00" stroke-width="3"/>
 <circle cx="340.00" cy="184.42" r="5" fill="#b65c00" stroke="#b65c00" stroke-width="2"><title>11: 606,060,062</title></circle>
-<circle cx="483.33" cy="184.42" r="5" fill="#b65c00" stroke="#b65c00" stroke-width="2"><title>12: 606,060,062</title></circle>
-<circle cx="626.67" cy="181.92" r="5" fill="#b65c00" stroke="#b65c00" stroke-width="2"><title>13: 609,705,356</title></circle>
-<circle cx="770.00" cy="179.75" r="5" fill="#b65c00" stroke="#b65c00" stroke-width="2"><title>14: 612,870,936</title></circle>
-<circle cx="913.33" cy="179.75" r="5" fill="#b65c00" stroke="#b65c00" stroke-width="2"><title>15: 612,870,936</title></circle>
-<circle cx="1056.67" cy="170.87" r="5" fill="#b65c00" stroke="#b65c00" stroke-width="2"><title>16: 625,819,718</title></circle>
-<circle cx="1200.00" cy="170.87" r="5" fill="#b65c00" stroke="#b65c00" stroke-width="2"><title>17: 625,819,718</title></circle>
+<circle cx="447.50" cy="184.42" r="5" fill="#b65c00" stroke="#b65c00" stroke-width="2"><title>12: 606,060,062</title></circle>
+<circle cx="555.00" cy="181.92" r="5" fill="#b65c00" stroke="#b65c00" stroke-width="2"><title>13: 609,705,356</title></circle>
+<circle cx="662.50" cy="179.75" r="5" fill="#b65c00" stroke="#b65c00" stroke-width="2"><title>14: 612,870,936</title></circle>
+<circle cx="770.00" cy="179.75" r="5" fill="#b65c00" stroke="#b65c00" stroke-width="2"><title>15: 612,870,936</title></circle>
+<circle cx="877.50" cy="170.87" r="5" fill="#b65c00" stroke="#b65c00" stroke-width="2"><title>16: 625,819,718</title></circle>
+<circle cx="985.00" cy="170.87" r="5" fill="#b65c00" stroke="#b65c00" stroke-width="2"><title>17: 625,819,718</title></circle>
+<circle cx="1092.50" cy="165.04" r="5" fill="#b65c00" stroke="#b65c00" stroke-width="2"><title>18: 634,315,394</title></circle>
+<circle cx="1200.00" cy="165.04" r="5" fill="#b65c00" stroke="#b65c00" stroke-width="2"><title>19: 634,315,394</title></circle>
 <text x="670" y="710" fill="#b65c00" font-size="15" font-weight="bold">Stored landmarks (M)</text>
 <text x="670" y="734" font-size="14">11: ~606.06M</text>
 <text x="670" y="756" font-size="14">12: ~606.06M</text>
@@ -93,17 +111,22 @@
 <text x="670" y="822" font-size="14">15: ~612.87M</text>
 <text x="670" y="844" font-size="14">16: ~625.82M</text>
 <text x="670" y="866" font-size="14">17: ~625.82M</text>
+<text x="670" y="888" font-size="14">18: ~634.32M</text>
+<text x="670" y="910" font-size="14">19: ~634.32M</text>
 <text x="890" y="710" font-size="15" font-weight="bold">Measured before / after</text>
 <text x="890" y="728" font-size="12">Different scopes; offline tests are not production savings</text>
 <g class="storage-comparison"><title>Verified pre-upgrade backup and post-upgrade staging snapshot of the same production collection; occupied SQLite pages, excluding WAL.</title><text x="890" y="752" font-size="13">Schema 13 - same deployed collection</text><text x="890" y="769" font-size="13">26,089.98 to 23,654.91 MiB (-9.3%)</text></g>
 <g class="storage-comparison"><title>Offline SQLite test with 80 documents; occupied pages in the small test database, not the production database or total document bytes.</title><text x="890" y="794" font-size="13">Schema 14 - offline 80-document DB</text><text x="890" y="811" font-size="13">57.60 to 51.67 MiB (-10.3%)</text></g>
 <g class="storage-comparison"><title>Occupied SQLite pages immediately before and after the production migration; reference and landmark counts match, but background metadata writes may have occurred after startup.</title><text x="890" y="836" font-size="13">Schema 16 - deployed snapshots</text><text x="890" y="853" font-size="13">23,341.01 to 18,333.05 MiB (-21.5%)</text></g>
+<g class="storage-comparison"><title>Occupied SQLite pages immediately before and after the production migration while services were stopped; matching reference and landmark counts, before background document recompression and without VACUUM.</title><text x="890" y="878" font-size="13">Schema 17 - deployed offline migration</text><text x="890" y="895" font-size="13">18,473.52 to 11,002.93 MiB (-40.4%)</text></g>
 <text x="340.0" y="630" text-anchor="middle" font-size="13">11</text>
-<text x="483.33333333333337" y="630" text-anchor="middle" font-size="13">12</text>
-<text x="626.6666666666667" y="630" text-anchor="middle" font-size="13">13</text>
-<text x="770.0" y="630" text-anchor="middle" font-size="13">14</text>
-<text x="913.3333333333334" y="630" text-anchor="middle" font-size="13">15</text>
-<text x="1056.6666666666665" y="630" text-anchor="middle" font-size="13">16</text>
-<text x="1200.0" y="630" text-anchor="middle" font-size="13">17</text>
+<text x="447.5" y="630" text-anchor="middle" font-size="13">12</text>
+<text x="555.0" y="630" text-anchor="middle" font-size="13">13</text>
+<text x="662.5" y="630" text-anchor="middle" font-size="13">14</text>
+<text x="770.0" y="630" text-anchor="middle" font-size="13">15</text>
+<text x="877.5" y="630" text-anchor="middle" font-size="13">16</text>
+<text x="985.0" y="630" text-anchor="middle" font-size="13">17</text>
+<text x="1092.5" y="630" text-anchor="middle" font-size="13">18</text>
+<text x="1200.0" y="630" text-anchor="middle" font-size="13">19</text>
 <text x="575" y="665" font-size="13" text-anchor="middle">Measured snapshots; reference counts include unpublished references</text>
 </g></svg>

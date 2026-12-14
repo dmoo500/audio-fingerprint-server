@@ -120,7 +120,7 @@ def _compress_document(raw: bytes) -> bytes:
                     prefix_size, binary_size = len(prefix), len(packed)
                     payload = prefix + packed + suffix
     return ZSTD_HEADER.pack(ZSTD_MAGIC, prefix_size, binary_size, hashlib.sha256(raw).digest()) + (
-        zstandard.ZstdCompressor(level=3, write_checksum=True).compress(payload)
+        zstandard.ZstdCompressor(level=6, write_checksum=True).compress(payload)
     )
 
 

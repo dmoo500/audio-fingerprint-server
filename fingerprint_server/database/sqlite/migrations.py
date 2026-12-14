@@ -28,12 +28,13 @@ from fingerprint_server.database.sqlite.landmarks import (
     migrate_landmark_dictionary as _migrate_landmark_dictionary,
 )
 from fingerprint_server.database.sqlite.metadata import FIELDS, install_projection
+from fingerprint_server.database.sqlite.posting_blocks import migrate_posting_blocks
 from fingerprint_server.database.sqlite.submission_migration import _migrate_submission_codes
 from fingerprint_server.schemas import decode_submission, metadata_complete
 from fingerprint_server.settings import MUSICBRAINZ_CACHE_TTL_DAYS
 
 LOGGER = logging.getLogger(__name__)
-DB_SCHEMA_VERSION = 16
+DB_SCHEMA_VERSION = 17
 METADATA_VERIFICATION_VERSION = 1
 
 SCHEMA = f"""
@@ -189,6 +190,10 @@ def initialize_database(db: sqlite3.Connection, path: Path, *, create_backup: bo
             if version < 16:
                 migrate_reference_blocks(db)
                 db.execute("PRAGMA user_version=16")
+            if version < 17:
+                migrate_posting_blocks(db)
+                db.execute("UPDATE submissions SET document_optimized=0 WHERE document_optimized=1")
+                db.execute("PRAGMA user_version=17")
         if empty or version < 12:
             for statement in DOCUMENT_GUARDS:
                 db.execute(statement)
@@ -243,6 +248,8 @@ def _validate_schema(db: sqlite3.Connection, version: int) -> bool:
         expected_tables.add("landmark_reference_hashes")
     if version >= 16:
         expected_tables.add("landmark_reference_blocks")
+    if version >= 17:
+        expected_tables.add("landmark_posting_blocks")
     if "artwork_requests" in tables:
         expected_tables.add("artwork_requests")
     expected_tables.update(
@@ -349,7 +356,9 @@ def _validate_schema(db: sqlite3.Connection, version: int) -> bool:
     }
     if version >= 11:
         validate_landmark_dictionary(
-            db, reverse_layout="index" if version < 13 else "rows" if version < 16 else "blocks"
+            db,
+            reverse_layout="index" if version < 13 else "rows" if version < 16 else "blocks",
+            posting_blocks=version >= 17,
         )
         landmark_columns = {"hash": "BLOB", "reference_id": "INTEGER"}
     else:

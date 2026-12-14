@@ -12,6 +12,7 @@ import pytest
 from test_metadata_gate import document, use_schema_fifteen_reverse_layout
 from test_musicbrainz_validation import MBID, online_settings, online_store, run_until_idle
 
+from fingerprint_server.database.sqlite.migrations import DB_SCHEMA_VERSION
 from fingerprint_server.discogs import build_index, matches, verify_metadata
 from fingerprint_server.musicbrainz import (
     MusicBrainzService,
@@ -155,7 +156,7 @@ def test_schema_upgrade_preserves_musicbrainz_verification(tmp_path: Path) -> No
         db.execute("PRAGMA user_version=14")
     store.initialize()
     with store.connect() as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 16
+        assert db.execute("PRAGMA user_version").fetchone()[0] == DB_SCHEMA_VERSION
         assert tuple(
             db.execute(
                 "SELECT publication_ready,verification_version FROM reference_tracks"

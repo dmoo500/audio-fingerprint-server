@@ -61,6 +61,7 @@ def use_legacy_landmark_layout(db: sqlite3.Connection) -> None:
     db.execute("DROP VIEW landmarks")
     db.execute("DROP TABLE IF EXISTS landmark_reference_hashes")
     db.execute("DROP TABLE IF EXISTS landmark_reference_blocks")
+    db.execute("DROP TABLE IF EXISTS landmark_posting_blocks")
     db.execute("DROP TABLE landmark_postings")
     db.execute("DROP TABLE landmark_hashes")
     for statement in LEGACY_LANDMARK_SCHEMA.split(";"):
@@ -72,6 +73,7 @@ def use_legacy_landmark_layout(db: sqlite3.Connection) -> None:
 
 def use_schema_twelve_landmark_layout(db: sqlite3.Connection) -> None:
     """Recreate the schema-11/12 reference index in a test fixture."""
+    use_schema_sixteen_posting_layout(db)
     db.execute("ALTER TABLE submissions DROP COLUMN document_optimized")
     db.execute("DROP TABLE landmark_reference_blocks")
     db.execute("CREATE INDEX landmark_postings_reference ON landmark_postings(reference_id)")
@@ -79,6 +81,7 @@ def use_schema_twelve_landmark_layout(db: sqlite3.Connection) -> None:
 
 def use_schema_fifteen_reverse_layout(db: sqlite3.Connection) -> None:
     """Recreate the schema-13 to 15 reference/hash rows in a test fixture."""
+    use_schema_sixteen_posting_layout(db)
     db.execute(
         "CREATE TABLE landmark_reference_hashes ("
         "reference_id INTEGER NOT NULL REFERENCES reference_tracks(id),"
@@ -90,6 +93,29 @@ def use_schema_fifteen_reverse_layout(db: sqlite3.Connection) -> None:
         "SELECT DISTINCT reference_id,hash_id FROM landmark_postings"
     )
     db.execute("DROP TABLE landmark_reference_blocks")
+
+
+def use_schema_sixteen_posting_layout(db: sqlite3.Connection) -> None:
+    """Recreate the row-based schema-16 posting layout in a test fixture."""
+    if not db.execute(
+        "SELECT 1 FROM sqlite_master WHERE name='landmark_posting_blocks'"
+    ).fetchone():
+        return
+    db.execute(
+        "CREATE TEMP TABLE saved_postings AS "
+        "SELECT h.id AS hash_id,l.reference_id,l.offset FROM landmarks l "
+        "JOIN landmark_hashes h ON h.hash=l.hash"
+    )
+    db.execute("DROP VIEW landmarks")
+    db.execute("DROP TABLE landmark_posting_blocks")
+    db.execute("DELETE FROM landmark_postings")
+    db.execute("INSERT INTO landmark_postings SELECT * FROM saved_postings")
+    db.execute("DROP TABLE saved_postings")
+    db.execute("ALTER TABLE landmark_hashes DROP COLUMN posting_parts")
+    db.execute(
+        "CREATE VIEW landmarks AS SELECT h.hash,p.reference_id,p.offset "
+        "FROM landmark_hashes h CROSS JOIN landmark_postings p ON p.hash_id=h.id"
+    )
 
 
 def metadata() -> dict[str, Any]:

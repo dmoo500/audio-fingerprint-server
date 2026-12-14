@@ -258,6 +258,7 @@ class StoreQueueMixin(SQLiteHousekeepingMixin, SQLiteDocumentMixin, Protocol):
                         (bytes.fromhex(digest), internal_id, offset)
                         for digest, offset in fingerprints
                     ),
+                    new_reference=True,
                 )
             else:
                 db.execute(
