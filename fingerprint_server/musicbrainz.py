@@ -16,6 +16,7 @@ from fingerprint_server.musicbrainz_errors import (
 )
 from fingerprint_server.musicbrainz_errors import (
     MetadataNotFound,
+    MetadataSearchIncompleteRecordings,
     MetadataSearchUnresolved,
     MissingIdentifierVerification,
     RecordingReviewRequired,
@@ -349,7 +350,7 @@ class MusicBrainzService(MusicBrainzClient):
                 or not candidate.get("length")
                 for candidate in response["recordings"]
             ):
-                raise MetadataSearchUnresolved(
+                raise MetadataSearchIncompleteRecordings(
                     "MusicBrainz metadata search has incomplete recordings"
                 )
             raise MetadataNotFound("MusicBrainz metadata search found no matching recording")

@@ -19,6 +19,7 @@ from fingerprint_server.album_names import album_lookup_names
 from fingerprint_server.async_utils import run_sync
 from fingerprint_server.musicbrainz import (
     MetadataNotFound,
+    MetadataSearchIncompleteRecordings,
     MusicBrainzService,
     RecordingReviewRequired,
     _normalized_name,
@@ -174,8 +175,8 @@ async def verify_metadata(
             metadata, selected_mbid=selected_mbid, use_audiodb=index is None
         )
         return result, False
-    except (MetadataNotFound, RecordingReviewRequired) as err:
-        if index is None or (selected_mbid and isinstance(err, RecordingReviewRequired)):
+    except (MetadataNotFound, MetadataSearchIncompleteRecordings, RecordingReviewRequired) as err:
+        if index is None or (selected_mbid and not isinstance(err, MetadataNotFound)):
             raise
         try:
             found = await run_sync(matches, index, metadata)
@@ -185,7 +186,7 @@ async def verify_metadata(
             result = dict(metadata)
             result.pop("recording_mbid", None)
             return result, True
-        if isinstance(err, RecordingReviewRequired):
+        if not isinstance(err, MetadataNotFound):
             raise
         if musicbrainz.audiodb is None:
             raise

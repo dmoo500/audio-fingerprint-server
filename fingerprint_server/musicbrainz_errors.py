@@ -19,6 +19,10 @@ class MetadataNotFound(MetadataSearchUnresolved):
     """MusicBrainz did not find the supplied recording or matching metadata."""
 
 
+class MetadataSearchIncompleteRecordings(MetadataSearchUnresolved):
+    """MusicBrainz search results lack required recording details."""
+
+
 class RecordingReviewRequired(VerificationPending):
     """Multiple recordings matched the submission metadata."""
 

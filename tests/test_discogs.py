@@ -22,6 +22,7 @@ from test_musicbrainz_validation import (
 from fingerprint_server.database.sqlite.migrations import DB_SCHEMA_VERSION
 from fingerprint_server.discogs import DiscogsUnavailable, build_index, matches, verify_metadata
 from fingerprint_server.musicbrainz import (
+    MetadataSearchIncompleteRecordings,
     MusicBrainzService,
     MusicBrainzUnavailable,
     RecordingReviewRequired,
@@ -383,16 +384,18 @@ async def test_discogs_checks_recordings_requiring_review(
         assert review["selected_mbid"] is None
 
 
+@pytest.mark.parametrize(
+    "error",
+    [RecordingReviewRequired([{"id": MBID}]), MetadataSearchIncompleteRecordings("incomplete")],
+)
 async def test_discogs_does_not_override_a_selected_review(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: VerificationPending
 ) -> None:
     """A manually selected recording cannot be replaced by a Discogs-only result."""
     async with httpx.AsyncClient() as client:
         service = MusicBrainzService(online_store(tmp_path), online_settings(tmp_path), client)
-        monkeypatch.setattr(
-            service, "verify", AsyncMock(side_effect=RecordingReviewRequired([{"id": MBID}]))
-        )
-        with pytest.raises(RecordingReviewRequired):
+        monkeypatch.setattr(service, "verify", AsyncMock(side_effect=error))
+        with pytest.raises(type(error)):
             await verify_metadata(service, tmp_path / "missing.sqlite", {}, MBID)
 
 
@@ -474,10 +477,26 @@ async def test_discogs_does_not_override_musicbrainz_cooldown(
     assert error.value.status == status
 
 
-async def test_discogs_does_not_override_incomplete_musicbrainz_recording(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("index_state", ["matching", "not_matching", "disabled", "unavailable"])
+async def test_discogs_fallback_for_incomplete_musicbrainz_recording(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, index_state: str
 ) -> None:
-    """A search result missing a recording duration is not a proven non-match."""
+    """Incomplete MusicBrainz recordings need an independent Discogs match."""
+    index = tmp_path / "discogs.sqlite"
+    if index_state in ("matching", "not_matching"):
+        dump = tmp_path / "releases.xml.gz"
+        title = "Title" if index_state == "matching" else "Different"
+        dump.write_bytes(
+            gzip.compress(
+                (
+                    "<releases><release><title>Album</title>"
+                    "<artists><artist><name>Artist</name></artist></artists>"
+                    f"<tracklist><track><title>{title}</title><duration>0:12</duration>"
+                    "</track></tracklist></release></releases>"
+                ).encode()
+            )
+        )
+        build_index(dump, index)
     store = online_store(tmp_path)
     payload = document()
     payload["metadata"] = {
@@ -488,7 +507,7 @@ async def test_discogs_does_not_override_incomplete_musicbrainz_recording(
     }
     store.submit("candidate", json.dumps(payload), 10)
     configuration = online_settings(tmp_path).model_copy(
-        update={"discogs_index": tmp_path / "missing.sqlite"}
+        update={"discogs_index": None if index_state == "disabled" else index}
     )
     response = {
         "count": 1,
@@ -501,5 +520,16 @@ async def test_discogs_does_not_override_incomplete_musicbrainz_recording(
         worker = Worker(store, configuration, client)
         monkeypatch.setattr(worker.musicbrainz, "_wait_until", AsyncMock())
         row = await run_until_idle(worker, store, "candidate")
-    assert row["state"] == "pending_metadata"
-    assert row["error"] == "MusicBrainz metadata search has incomplete recordings"
+    if index_state == "matching":
+        assert row["state"] == "processed"
+        with store.connect() as db:
+            reference = db.execute("SELECT metadata,recording_key FROM reference_tracks").fetchone()
+        assert "recording_mbid" not in json.loads(reference["metadata"])
+        assert reference["recording_key"] is None
+    else:
+        assert row["state"] == "pending_metadata"
+        assert row["error"] == (
+            "Discogs index unavailable"
+            if index_state == "unavailable"
+            else "MusicBrainz metadata search has incomplete recordings"
+        )
