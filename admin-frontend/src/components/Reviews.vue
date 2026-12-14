@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ChevronDown } from "@lucide/vue";
 import { nextTick, onMounted, ref } from "vue";
 import { api, errorMessage } from "../api";
 import { useToast } from "../composables/useToast";
@@ -38,6 +39,7 @@ const skip = ref(0);
 const requestedOffset = ref(0);
 const hasMore = ref(false);
 const choices = ref<Record<string, string>>({});
+const expanded = ref<Record<string, boolean>>({});
 const busy = ref(false);
 const loadError = ref("");
 const fallback = ref<Record<string, boolean>>({});
@@ -159,18 +161,32 @@ onMounted(() => {
   </p>
   <section v-for="item in items" :key="item.submission_id" class="card">
     <div data-copy-track>
-      <h2>
-        {{ item.title || "Untitled submission" }}
+      <div class="review-heading">
+        <h2>
+          <button
+            class="review-toggle"
+            type="button"
+            :aria-expanded="!!expanded[item.submission_id]"
+            :aria-controls="`review-${item.submission_id}`"
+            @click="expanded[item.submission_id] = !expanded[item.submission_id]"
+          >
+            <ChevronDown :size="18" aria-hidden="true" />
+            <span>
+              {{ item.title || "Untitled submission" }} —
+              {{ text(item.metadata?.artists) || "Unknown artist" }}
+            </span>
+          </button>
+        </h2>
         <button
           v-if="track(item)"
           class="secondary small"
           type="button"
-          aria-label="Copy title and artist"
+          :aria-label="`Copy title and artist: ${track(item)}`"
           @click="copy(item, $event)"
         >
           Copy
         </button>
-      </h2>
+      </div>
       <input
         v-if="fallback[item.submission_id]"
         :value="track(item)"
@@ -185,146 +201,151 @@ onMounted(() => {
         Could not copy automatically. Press Ctrl+C or Command+C.
       </small>
     </div>
-    <div class="review-submitted">
-      <h3>Submitted metadata</h3>
-      <dl class="review-metadata">
-        <div>
-          <dt>Artist</dt>
-          <dd>{{ text(item.metadata?.artists) || "Not supplied" }}</dd>
-        </div>
-        <div>
-          <dt>Album</dt>
-          <dd>{{ item.metadata?.album || "Not supplied" }}</dd>
-        </div>
-        <div>
-          <dt>Album barcode</dt>
-          <dd>
-            <code v-if="item.metadata?.album_barcode">{{
-              item.metadata.album_barcode
-            }}</code>
-            <span v-else>Not supplied</span>
-          </dd>
-        </div>
-        <div>
-          <dt>Release MBID</dt>
-          <dd>
-            <code v-if="item.metadata?.release_mbid">{{
-              item.metadata.release_mbid
-            }}</code>
-            <span v-else>Not supplied</span>
-          </dd>
-        </div>
-        <div>
-          <dt>Release group MBID</dt>
-          <dd>
-            <code v-if="item.metadata?.release_group_mbid">{{
-              item.metadata.release_group_mbid
-            }}</code>
-            <span v-else>Not supplied</span>
-          </dd>
-        </div>
-        <div v-if="item.metadata?.isrc">
-          <dt>ISRC</dt>
-          <dd>
-            <code>{{ item.metadata.isrc }}</code>
-          </dd>
-        </div>
-        <div v-if="item.metadata?.recording_mbid">
-          <dt>Recording MBID</dt>
-          <dd>
-            <code>{{ item.metadata.recording_mbid }}</code>
-          </dd>
-        </div>
-        <div v-if="item.metadata?.duration != null">
-          <dt>Duration</dt>
-          <dd>{{ duration(item.metadata.duration) }}</dd>
-        </div>
-      </dl>
-      <p
-        v-if="item.metadata?.disc_number || item.metadata?.track_number"
-        class="muted"
-      >
-        Submitted position<span v-if="item.metadata.album">
-          on {{ item.metadata.album }}</span
-        >:<span v-if="item.metadata.disc_number">
-          disc {{ item.metadata.disc_number }}</span
-        ><span v-if="item.metadata.track_number">
-          {{ item.metadata.disc_number ? "·" : "" }} track
-          {{ item.metadata.track_number }}</span
-        >. Numbering can differ between sources.
-      </p>
-      <p class="muted review-submission-id">
-        Submission <code>{{ item.submission_id }}</code>
-      </p>
-    </div>
-    <form @submit.prevent="select(item)">
-      <h3>MusicBrainz candidates</h3>
-      <div
-        v-for="candidate in item.candidates"
-        :key="candidate.id"
-        class="candidate"
-      >
-        <label
-          ><input
-            v-model="choices[item.submission_id]"
-            type="radio"
-            :name="item.submission_id"
-            :value="candidate.id"
-            required
-          />
-          <span
-            ><strong>{{ candidate.title || "Untitled recording" }}</strong
-            ><br />{{ text(candidate.artists) || "Unknown artist"
-            }}<br />Recording MBID: <code>{{ candidate.id }}</code
-            ><span v-if="candidate.length != null">
-              · Length: {{ duration(candidate.length / 1000) }}</span
-            ><span v-if="candidate.disambiguation">
-              · {{ candidate.disambiguation }}</span
-            ><span v-if="candidate.earliest_album"
-              ><br />Earliest known official album:
-              <strong>{{ candidate.earliest_album.title }}</strong> ({{
-                candidate.earliest_album.date
-              }})</span
-            ></span
-          >
-        </label>
-        <details v-if="candidate.albums?.length">
-          <summary>
-            Show album credits ({{
-              Array.isArray(candidate.albums) ? candidate.albums.length : 1
-            }})
-          </summary>
-          {{ text(candidate.albums) }}
-        </details>
-        <details v-if="candidate.other_releases?.length">
-          <summary>
-            Show other releases ({{ candidate.other_releases.length }})
-          </summary>
-          <ul>
-            <li
-              v-for="release in candidate.other_releases"
-              :key="`${release.type}:${release.title}`"
-            >
-              {{ release.title }} —
-              {{ release.type === "unknown" ? "type unknown" : release.type }}
-            </li>
-          </ul>
-        </details>
+    <div
+      :id="`review-${item.submission_id}`"
+      v-show="expanded[item.submission_id]"
+    >
+      <div class="review-submitted">
+        <h3>Submitted metadata</h3>
+        <dl class="review-metadata">
+          <div>
+            <dt>Artist</dt>
+            <dd>{{ text(item.metadata?.artists) || "Not supplied" }}</dd>
+          </div>
+          <div>
+            <dt>Album</dt>
+            <dd>{{ item.metadata?.album || "Not supplied" }}</dd>
+          </div>
+          <div>
+            <dt>Album barcode</dt>
+            <dd>
+              <code v-if="item.metadata?.album_barcode">{{
+                item.metadata.album_barcode
+              }}</code>
+              <span v-else>Not supplied</span>
+            </dd>
+          </div>
+          <div>
+            <dt>Release MBID</dt>
+            <dd>
+              <code v-if="item.metadata?.release_mbid">{{
+                item.metadata.release_mbid
+              }}</code>
+              <span v-else>Not supplied</span>
+            </dd>
+          </div>
+          <div>
+            <dt>Release group MBID</dt>
+            <dd>
+              <code v-if="item.metadata?.release_group_mbid">{{
+                item.metadata.release_group_mbid
+              }}</code>
+              <span v-else>Not supplied</span>
+            </dd>
+          </div>
+          <div v-if="item.metadata?.isrc">
+            <dt>ISRC</dt>
+            <dd>
+              <code>{{ item.metadata.isrc }}</code>
+            </dd>
+          </div>
+          <div v-if="item.metadata?.recording_mbid">
+            <dt>Recording MBID</dt>
+            <dd>
+              <code>{{ item.metadata.recording_mbid }}</code>
+            </dd>
+          </div>
+          <div v-if="item.metadata?.duration != null">
+            <dt>Duration</dt>
+            <dd>{{ duration(item.metadata.duration) }}</dd>
+          </div>
+        </dl>
+        <p
+          v-if="item.metadata?.disc_number || item.metadata?.track_number"
+          class="muted"
+        >
+          Submitted position<span v-if="item.metadata.album">
+            on {{ item.metadata.album }}</span
+          >:<span v-if="item.metadata.disc_number">
+            disc {{ item.metadata.disc_number }}</span
+          ><span v-if="item.metadata.track_number">
+            {{ item.metadata.disc_number ? "·" : "" }} track
+            {{ item.metadata.track_number }}</span
+          >. Numbering can differ between sources.
+        </p>
+        <p class="muted review-submission-id">
+          Submission <code>{{ item.submission_id }}</code>
+        </p>
       </div>
-      <p v-if="!item.candidates.length">No candidates are available.</p>
-      <button v-else :disabled="busy || !!loadError">
-        Select recording and queue submission
-      </button>
-    </form>
-    <div class="actions">
-      <button
-        class="danger"
-        type="button"
-        :disabled="busy || !!loadError"
-        @click="remove(item)"
-      >
-        Delete submission
-      </button>
+      <form @submit.prevent="select(item)">
+        <h3>MusicBrainz candidates</h3>
+        <div
+          v-for="candidate in item.candidates"
+          :key="candidate.id"
+          class="candidate"
+        >
+          <label
+            ><input
+              v-model="choices[item.submission_id]"
+              type="radio"
+              :name="item.submission_id"
+              :value="candidate.id"
+              required
+            />
+            <span
+              ><strong>{{ candidate.title || "Untitled recording" }}</strong
+              ><br />{{ text(candidate.artists) || "Unknown artist"
+              }}<br />Recording MBID: <code>{{ candidate.id }}</code
+              ><span v-if="candidate.length != null">
+                · Length: {{ duration(candidate.length / 1000) }}</span
+              ><span v-if="candidate.disambiguation">
+                · {{ candidate.disambiguation }}</span
+              ><span v-if="candidate.earliest_album"
+                ><br />Earliest known official album:
+                <strong>{{ candidate.earliest_album.title }}</strong> ({{
+                  candidate.earliest_album.date
+                }})</span
+              ></span
+            >
+          </label>
+          <details v-if="candidate.albums?.length">
+            <summary>
+              Show album credits ({{
+                Array.isArray(candidate.albums) ? candidate.albums.length : 1
+              }})
+            </summary>
+            {{ text(candidate.albums) }}
+          </details>
+          <details v-if="candidate.other_releases?.length">
+            <summary>
+              Show other releases ({{ candidate.other_releases.length }})
+            </summary>
+            <ul>
+              <li
+                v-for="release in candidate.other_releases"
+                :key="`${release.type}:${release.title}`"
+              >
+                {{ release.title }} —
+                {{ release.type === "unknown" ? "type unknown" : release.type }}
+              </li>
+            </ul>
+          </details>
+        </div>
+        <p v-if="!item.candidates.length">No candidates are available.</p>
+        <button v-else :disabled="busy || !!loadError">
+          Select recording and queue submission
+        </button>
+      </form>
+      <div class="actions">
+        <button
+          class="danger"
+          type="button"
+          :disabled="busy || !!loadError"
+          @click="remove(item)"
+        >
+          Delete submission
+        </button>
+      </div>
     </div>
   </section>
   <nav v-if="skip || hasMore" class="pagination" aria-label="Review pages">

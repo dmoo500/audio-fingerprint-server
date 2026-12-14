@@ -452,7 +452,7 @@ describe("notifications", () => {
     );
     const wrapper = mount(App);
     await flushPromises();
-    await wrapper.get('[aria-label="Copy title and artist"]').trigger("click");
+    await wrapper.get('[aria-label^="Copy title and artist:"]').trigger("click");
     await flushPromises();
     expect(writeText).toHaveBeenCalledWith("Song - Artist");
     expect(wrapper.get('.toast-region [role="status"]').text()).toBe(
@@ -1200,6 +1200,65 @@ describe("table", () => {
 });
 
 describe("reviews and history", () => {
+  it("shows independently expandable reviews with title, artists and copy access", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.spyOn(navigator, "clipboard", "get").mockReturnValue({
+      writeText,
+    } as Clipboard);
+    vi.mocked(globalThis.fetch).mockResolvedValue(
+      response({
+        items: [
+          {
+            submission_id: "s1",
+            title: "First song",
+            metadata: { artists: ["First artist", "Guest"] },
+            candidates: [{ id: "mbid" }],
+          },
+          {
+            submission_id: "s2",
+            title: "Second song",
+            candidates: [],
+          },
+        ],
+        has_more: false,
+      }) as Response,
+    );
+    const wrapper = mount(Reviews, { attachTo: document.body });
+    await flushPromises();
+    const cards = wrapper.findAll("section.card");
+    const first = cards[0]!;
+    const second = cards[1]!;
+    const toggle = first.get(".review-toggle");
+    const panel = first.get("#review-s1");
+    expect(toggle.text()).toContain("First song — First artist, Guest");
+    expect(second.get(".review-toggle").text()).toContain(
+      "Second song — Unknown artist",
+    );
+    expect(toggle.attributes("aria-expanded")).toBe("false");
+    expect(toggle.attributes("aria-controls")).toBe("review-s1");
+    expect(panel.isVisible()).toBe(false);
+    expect(second.get("#review-s2").isVisible()).toBe(false);
+    const copy = first.get('[aria-label^="Copy title and artist:"]');
+    expect(copy.attributes("aria-label")).toBe(
+      "Copy title and artist: First song - First artist, Guest",
+    );
+    await copy.trigger("click");
+    expect(writeText).toHaveBeenCalledWith("First song - First artist, Guest");
+    expect(toggle.attributes("aria-expanded")).toBe("false");
+    await toggle.trigger("click");
+    expect(toggle.attributes("aria-expanded")).toBe("true");
+    expect(panel.isVisible()).toBe(true);
+    expect(second.get("#review-s2").isVisible()).toBe(false);
+    await panel.get('input[type="radio"]').setValue(true);
+    await toggle.trigger("click");
+    expect(panel.isVisible()).toBe(false);
+    await toggle.trigger("click");
+    expect((panel.get('input[type="radio"]').element as HTMLInputElement).checked).toBe(
+      true,
+    );
+    wrapper.unmount();
+  });
+
   it("confirms deletion, reports failure and refreshes after success", async () => {
     const fetch = vi.mocked(globalThis.fetch);
     const notify = vi.fn();
@@ -1225,6 +1284,7 @@ describe("reviews and history", () => {
       );
     const wrapper = mount(Reviews);
     await flushPromises();
+    await wrapper.get(".review-toggle").trigger("click");
     const button = wrapper.get("button.danger");
     await button.trigger("click");
     expect(fetch).toHaveBeenCalledTimes(1);
@@ -1276,6 +1336,7 @@ describe("reviews and history", () => {
       .find((button) => button.text() === "Next reviews")!
       .trigger("click");
     await flushPromises();
+    await wrapper.get(".review-toggle").trigger("click");
     await wrapper.get("button.danger").trigger("click");
     await flushPromises();
     expect(fetch.mock.calls[3]?.[0]).toBe("/admin/api/reviews?skip=50");
@@ -1431,13 +1492,14 @@ describe("reviews and history", () => {
     });
     const wrapper = mount(Reviews, { attachTo: document.body });
     await flushPromises();
+    await wrapper.get(".review-toggle").trigger("click");
     expect(wrapper.text()).toContain("01:01:01");
     expect(wrapper.text()).toContain("Earliest known official album");
     expect(wrapper.text()).toContain("Submitted position on Album");
     expect(wrapper.text()).toContain("disc 1");
     expect(wrapper.text()).toContain("track 19");
     expect(wrapper.text()).toContain("Numbering can differ between sources.");
-    await wrapper.get('[aria-label="Copy title and artist"]').trigger("click");
+    await wrapper.get('[aria-label^="Copy title and artist:"]').trigger("click");
     await flushPromises();
     const input = wrapper.get('[aria-label="Title and artist to copy"]')
       .element as HTMLInputElement;
