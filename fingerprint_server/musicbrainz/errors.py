@@ -23,6 +23,10 @@ class MetadataSearchIncompleteRecordings(MetadataSearchUnresolved):
     """MusicBrainz search results lack required recording details."""
 
 
+class MetadataRecordingUnconfirmed(VerificationPending):
+    """MusicBrainz could not confirm the submitted metadata for a recording."""
+
+
 class RecordingReviewRequired(VerificationPending):
     """Multiple recordings matched the submission metadata."""
 

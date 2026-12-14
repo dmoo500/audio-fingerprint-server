@@ -10,12 +10,13 @@ from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 from fingerprint_server.album_names import album_lookup_names
-from fingerprint_server.musicbrainz_client import MusicBrainzClient
-from fingerprint_server.musicbrainz_errors import (
+from fingerprint_server.musicbrainz.client import MusicBrainzClient
+from fingerprint_server.musicbrainz.errors import (
     EnrichmentError as EnrichmentError,
 )
-from fingerprint_server.musicbrainz_errors import (
+from fingerprint_server.musicbrainz.errors import (
     MetadataNotFound,
+    MetadataRecordingUnconfirmed,
     MetadataSearchIncompleteRecordings,
     MetadataSearchUnresolved,
     MissingIdentifierVerification,
@@ -23,10 +24,10 @@ from fingerprint_server.musicbrainz_errors import (
     UnresolvableVerification,
     VerificationPending,
 )
-from fingerprint_server.musicbrainz_errors import (
+from fingerprint_server.musicbrainz.errors import (
     MusicBrainzUnavailable as MusicBrainzUnavailable,
 )
-from fingerprint_server.musicbrainz_matching import (
+from fingerprint_server.musicbrainz.matching import (
     _audiodb_candidate,
     _barcode_album_matches,
     _live_album_matches,
@@ -145,7 +146,9 @@ class MusicBrainzService(MusicBrainzClient):
                 if recording is None:
                     recording = await self._resolve_metadata(metadata, use_audiodb=use_audiodb)
                 elif not await self._confirmed_recording_matches(recording, metadata):
-                    raise VerificationPending("MusicBrainz ISRC not found; metadata unconfirmed")
+                    raise MetadataRecordingUnconfirmed(
+                        "MusicBrainz ISRC not found; metadata unconfirmed"
+                    )
                 LOGGER.info(
                     "MusicBrainz recording %s resolved by exact metadata; "
                     "ISRC association remains unconfirmed",
@@ -418,7 +421,17 @@ class MusicBrainzService(MusicBrainzClient):
                 )
             )
         ):
-            raise VerificationPending("MusicBrainz metadata search recording not confirmed")
+            message = "MusicBrainz metadata search recording not confirmed"
+            if hydrated["status"] == "resolved" and (
+                hydrated["recording"]["id"] != identifier
+                or (
+                    use_album
+                    and has_release_hint
+                    and not _release_evidence(hydrated["recording"], metadata)
+                )
+            ):
+                raise VerificationPending(message)
+            raise MetadataRecordingUnconfirmed(message)
         LOGGER.info("MusicBrainz recording %s resolved by exact metadata", identifier)
         return hydrated["recording"]
 

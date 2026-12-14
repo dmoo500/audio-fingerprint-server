@@ -14,8 +14,8 @@ import httpx
 from fingerprint_server.async_utils import run_sync
 from fingerprint_server.database import Storage
 from fingerprint_server.http_utils import retry_after
-from fingerprint_server.musicbrainz_errors import EnrichmentError, MusicBrainzUnavailable
-from fingerprint_server.musicbrainz_parsing import parse_artwork, parse_recording
+from fingerprint_server.musicbrainz.errors import EnrichmentError, MusicBrainzUnavailable
+from fingerprint_server.musicbrainz.parsing import parse_artwork, parse_recording
 from fingerprint_server.settings import Settings
 
 MUSICBRAINZ_CACHE_VERSION = 9

@@ -230,11 +230,13 @@ class PostgresStoreQueueMixin(Protocol):
             else:
                 db.execute(
                     "UPDATE reference_tracks SET metadata=%s,publication_ready=1,"
-                    "verification_version=%s,recording_key=coalesce(%s,recording_key) "
+                    "verification_version=%s,"
+                    "recording_key=CASE WHEN %s THEN NULL ELSE coalesce(%s,recording_key) END "
                     "WHERE reference_key=%s AND publication_ready=0",
                     (
                         _postgres.json.dumps(metadata),
                         _postgres.METADATA_VERIFICATION_VERSION if verified else 0,
+                        allow_missing_identifier,
                         recording_key,
                         reference_id,
                     ),

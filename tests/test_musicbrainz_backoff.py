@@ -15,7 +15,7 @@ from test_musicbrainz_validation import MBID, api, online_settings, online_store
 
 import fingerprint_server.database.sqlite as store_module
 import fingerprint_server.http_utils as http_utils
-import fingerprint_server.musicbrainz_client as worker_module
+import fingerprint_server.musicbrainz.client as worker_module
 from fingerprint_server.musicbrainz import MusicBrainzUnavailable
 from fingerprint_server.worker import Worker
 

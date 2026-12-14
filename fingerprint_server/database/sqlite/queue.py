@@ -263,11 +263,13 @@ class StoreQueueMixin(SQLiteHousekeepingMixin, SQLiteDocumentMixin, Protocol):
             else:
                 db.execute(
                     "UPDATE reference_tracks SET metadata=?,publication_ready=1,"
-                    "verification_version=?,recording_key=coalesce(?,recording_key) "
+                    "verification_version=?,"
+                    "recording_key=CASE WHEN ? THEN NULL ELSE coalesce(?,recording_key) END "
                     "WHERE reference_key=? AND publication_ready=0",
                     (
                         _sqlite.json.dumps(metadata),
                         _sqlite.METADATA_VERIFICATION_VERSION if verified else 0,
+                        allow_missing_identifier,
                         recording_key,
                         reference_id,
                     ),

@@ -191,6 +191,24 @@ def test_postgres_discogs_publication_requires_no_unverified_mbid(store) -> None
         assert (row["publication_ready"], row["recording_key"]) == (True, None)
 
 
+def test_postgres_discogs_republication_clears_retained_recording_key(store) -> None:
+    payload = document()
+    metadata = {**payload["metadata"], "recording_mbid": MBID}
+    store.submit("original", json.dumps(payload), 10)
+    store.finish("original", "reference", metadata, [], verified=True)
+    with store.connect() as db:
+        db.execute("UPDATE reference_tracks SET publication_ready=0")
+    store.submit("candidate", json.dumps(payload), 10)
+    del metadata["recording_mbid"]
+    store.finish(
+        "candidate", "reference", metadata, [], verified=True, allow_missing_identifier=True
+    )
+    with store.connect() as db:
+        row = db.execute("SELECT metadata,recording_key FROM reference_tracks").fetchone()
+    assert "recording_mbid" not in json.loads(row["metadata"])
+    assert row["recording_key"] is None
+
+
 def test_postgres_shifted_subset_cleanup(store) -> None:
     partial, full = publish_pair(store)
     query = [(f"{n:020x}", n) for n in range(1, 5)]
