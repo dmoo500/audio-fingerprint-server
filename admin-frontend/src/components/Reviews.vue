@@ -168,7 +168,9 @@ onMounted(() => {
             type="button"
             :aria-expanded="!!expanded[item.submission_id]"
             :aria-controls="`review-${item.submission_id}`"
-            @click="expanded[item.submission_id] = !expanded[item.submission_id]"
+            @click="
+              expanded[item.submission_id] = !expanded[item.submission_id]
+            "
           >
             <ChevronDown :size="18" aria-hidden="true" />
             <span>
@@ -202,8 +204,8 @@ onMounted(() => {
       </small>
     </div>
     <div
-      :id="`review-${item.submission_id}`"
       v-show="expanded[item.submission_id]"
+      :id="`review-${item.submission_id}`"
     >
       <div class="review-submitted">
         <h3>Submitted metadata</h3>

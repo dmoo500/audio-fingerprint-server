@@ -452,7 +452,9 @@ describe("notifications", () => {
     );
     const wrapper = mount(App);
     await flushPromises();
-    await wrapper.get('[aria-label^="Copy title and artist:"]').trigger("click");
+    await wrapper
+      .get('[aria-label^="Copy title and artist:"]')
+      .trigger("click");
     await flushPromises();
     expect(writeText).toHaveBeenCalledWith("Song - Artist");
     expect(wrapper.get('.toast-region [role="status"]').text()).toBe(
@@ -1253,9 +1255,9 @@ describe("reviews and history", () => {
     await toggle.trigger("click");
     expect(panel.isVisible()).toBe(false);
     await toggle.trigger("click");
-    expect((panel.get('input[type="radio"]').element as HTMLInputElement).checked).toBe(
-      true,
-    );
+    expect(
+      (panel.get('input[type="radio"]').element as HTMLInputElement).checked,
+    ).toBe(true);
     wrapper.unmount();
   });
 
@@ -1499,7 +1501,9 @@ describe("reviews and history", () => {
     expect(wrapper.text()).toContain("disc 1");
     expect(wrapper.text()).toContain("track 19");
     expect(wrapper.text()).toContain("Numbering can differ between sources.");
-    await wrapper.get('[aria-label^="Copy title and artist:"]').trigger("click");
+    await wrapper
+      .get('[aria-label^="Copy title and artist:"]')
+      .trigger("click");
     await flushPromises();
     const input = wrapper.get('[aria-label="Title and artist to copy"]')
       .element as HTMLInputElement;
