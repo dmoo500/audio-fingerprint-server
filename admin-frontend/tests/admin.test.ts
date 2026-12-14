@@ -648,26 +648,135 @@ describe("overview", () => {
 });
 
 describe("table", () => {
-  it("requires a refresh instead of appending after the data revision changes", async () => {
+  it("loads more despite revisions and insertions before the current page", async () => {
     const items = Array.from({ length: 60 }, (_, n) => ({
       id: String(n),
       title: `Title ${n}`,
     }));
     const fetch = vi.mocked(globalThis.fetch);
-    fetch.mockResolvedValue(
-      response({ ...rows, total: 60, items: items.slice(0, 50) }) as Response,
-    );
+    fetch.mockImplementation(async (input) => {
+      const params = new URL(String(input), location.origin).searchParams;
+      const skip = Number(params.get("skip"));
+      const limit = Number(params.get("limit"));
+      return response({
+        ...rows,
+        total: items.length,
+        items: items.slice(skip, skip + limit),
+      }) as Response;
+    });
     const wrapper = mount(DataTable, {
       props: { dataset: "submissions", snapshot },
     });
     await flushPromises();
+    items.unshift({ id: "new", title: "New" });
     await wrapper.setProps({
       snapshot: { ...snapshot, revisions: { submissions: "two" } },
     });
-    expect(
-      wrapper.get(".table-footer button").attributes("disabled"),
-    ).toBeDefined();
-    expect(fetch).toHaveBeenCalledTimes(1);
+    await wrapper.get(".table-footer button").trigger("click");
+    await flushPromises();
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(wrapper.find('[aria-label="View 59"]').exists()).toBe(true);
+    expect(wrapper.findAll("tbody tr")).toHaveLength(60);
+    expect(wrapper.text()).toContain("Data may have changed");
+    wrapper.unmount();
+  });
+
+  it("loads more after deletions before the current page", async () => {
+    const items = Array.from({ length: 60 }, (_, n) => ({
+      id: String(n),
+      title: `Title ${n}`,
+    }));
+    vi.mocked(globalThis.fetch).mockImplementation(async (input) => {
+      const params = new URL(String(input), location.origin).searchParams;
+      const skip = Number(params.get("skip"));
+      const limit = Number(params.get("limit"));
+      return response({
+        ...rows,
+        total: items.length,
+        items: items.slice(skip, skip + limit),
+      }) as Response;
+    });
+    const wrapper = mount(DataTable, {
+      props: { dataset: "submissions", snapshot },
+    });
+    await flushPromises();
+    items.splice(0, 2);
+    await wrapper.setProps({
+      snapshot: { ...snapshot, revisions: { submissions: "two" } },
+    });
+    await wrapper.get(".table-footer button").trigger("click");
+    await flushPromises();
+    expect(wrapper.find('[aria-label="View 59"]').exists()).toBe(true);
+    expect(wrapper.findAll("tbody tr")).toHaveLength(60);
+    wrapper.unmount();
+  });
+
+  it.each(["removed overlap", "inserted within overlap"])(
+    "requires refresh for %s rather than skipping records",
+    async (change) => {
+      const items = Array.from({ length: 120 }, (_, n) => ({
+        id: String(n),
+        title: `Title ${n}`,
+      }));
+      vi.mocked(globalThis.fetch).mockImplementation(async (input) => {
+        const params = new URL(String(input), location.origin).searchParams;
+        const skip = Number(params.get("skip"));
+        const limit = Number(params.get("limit"));
+        return response({
+          ...rows,
+          total: items.length,
+          items: items.slice(skip, skip + limit),
+        }) as Response;
+      });
+      const wrapper = mount(DataTable, {
+        props: { dataset: "submissions", snapshot },
+      });
+      await flushPromises();
+      if (change === "removed overlap") items.splice(0, 50);
+      else items.splice(25, 0, { id: "new", title: "New" });
+      await wrapper.get(".table-footer button").trigger("click");
+      await flushPromises();
+      expect(wrapper.text()).toContain(
+        "The table changed. Refresh to load more records.",
+      );
+      expect(wrapper.findAll("tbody tr")).toHaveLength(50);
+      expect(
+        wrapper.get(".table-footer button").attributes("disabled"),
+      ).toBeDefined();
+      wrapper.unmount();
+    },
+  );
+
+  it("accepts a matching page when the revision changes during loading", async () => {
+    let resolveMore: (value: Response) => void = () => {};
+    const items = Array.from({ length: 60 }, (_, n) => ({
+      id: String(n),
+      title: `Title ${n}`,
+    }));
+    vi.mocked(globalThis.fetch).mockImplementation(async (input) => {
+      const params = new URL(String(input), location.origin).searchParams;
+      if (params.get("limit") === "100")
+        return new Promise<Response>((resolve) => {
+          resolveMore = resolve;
+        });
+      return response({
+        ...rows,
+        total: 60,
+        items: items.slice(0, 50),
+      }) as Response;
+    });
+    const wrapper = mount(DataTable, {
+      props: { dataset: "submissions", snapshot },
+    });
+    await flushPromises();
+    await wrapper.get(".table-footer button").trigger("click");
+    await wrapper.setProps({
+      snapshot: { ...snapshot, revisions: { submissions: "two" } },
+    });
+    resolveMore(response({ ...rows, total: 60, items }) as Response);
+    await flushPromises();
+    expect(wrapper.find('[aria-label="View 59"]').exists()).toBe(true);
+    expect(wrapper.text()).toContain("Data may have changed");
     wrapper.unmount();
   });
 
@@ -688,15 +797,15 @@ describe("table", () => {
       title: `Title ${n}`,
     }));
     fetch.mockImplementation(async (input) => {
-      const skip = Number(
-        new URL(String(input), location.origin).searchParams.get("skip"),
-      );
-      if (skip === 50 && fetch.mock.calls.length === 2)
+      const params = new URL(String(input), location.origin).searchParams;
+      const skip = Number(params.get("skip"));
+      const limit = Number(params.get("limit"));
+      if (limit === 100 && fetch.mock.calls.length === 2)
         throw new Error("offline");
       return response({
         ...rows,
         total: items.length,
-        items: items.slice(skip, skip + 50),
+        items: items.slice(skip, skip + limit),
       }) as Response;
     });
     const wrapper = mount(DataTable, {
@@ -732,7 +841,7 @@ describe("table", () => {
     }));
     fetch.mockImplementation(async (input) => {
       const url = new URL(String(input), location.origin);
-      if (url.searchParams.get("skip") === "50")
+      if (url.searchParams.get("limit") === "100")
         return new Promise<Response>((resolve) => {
           resolveMore = resolve;
         });
@@ -765,13 +874,13 @@ describe("table", () => {
       title: `Title ${n}`,
     }));
     vi.mocked(globalThis.fetch).mockImplementation(async (input) => {
-      const skip = Number(
-        new URL(String(input), location.origin).searchParams.get("skip"),
-      );
+      const params = new URL(String(input), location.origin).searchParams;
+      const skip = Number(params.get("skip"));
+      const limit = Number(params.get("limit"));
       return response({
         ...rows,
         total: items.length,
-        items: items.slice(skip, skip + 50),
+        items: items.slice(skip, skip + limit),
       }) as Response;
     });
     const wrapper = mount(DataTable, {
@@ -807,10 +916,11 @@ describe("table", () => {
         return response(snapshot) as Response;
       if (request.pathname === "/admin/api/tables/submissions") {
         const skip = Number(request.searchParams.get("skip"));
+        const limit = Number(request.searchParams.get("limit"));
         return response({
           ...rows,
           total: items.length,
-          items: items.slice(skip, skip + 50),
+          items: items.slice(skip, skip + limit),
         }) as Response;
       }
       return response({ id: request.pathname.split("/").at(-1) }) as Response;
@@ -1121,7 +1231,7 @@ describe("table", () => {
     await wrapper.setProps({
       snapshot: { ...snapshot, revisions: { submissions: "two" } },
     });
-    expect(wrapper.text()).toContain("Newer data available");
+    expect(wrapper.text()).toContain("Data may have changed");
     expect(fetch).toHaveBeenCalledTimes(1);
     await wrapper.get('input[aria-label="Select one"]').setValue(true);
     const retry = wrapper

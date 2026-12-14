@@ -75,7 +75,7 @@ flowchart LR
 
 - **Search:** `ACDC` finds `AC/DC`. **X** clears only the search; **Filter** matches a specific field.
 - **Sort:** Click a heading to change direction; Shift-click adds another column. Empty values stay last.
-- **Load more:** Scroll to load more records automatically, or use **Load more**. Refresh the table if its data has changed. At most 100 submissions can be selected for one bulk action.
+- **Load more:** Scroll to load more records automatically, or use **Load more**. Changes do not normally block loading, but refresh to reconcile the displayed rows with the current data. If a changed page cannot be safely matched to the displayed rows, refresh before continuing. At most 100 submissions can be selected for one bulk action.
 - **Artwork:** Both lists show cached covers in a non-sortable column. Reload to see newly cached covers. Submission details display the same cached image; published reference details can also request one and show its status.
 - **Details:** **Previous / Next** can cross pages. Direct detail links have no list context. Hover over shortened values or open underlined previews to read the full text.
 - **Retry and delete:** Row and bulk actions require confirmation. Deleting a submission does **not** delete its acoustic reference. References are read-only.
