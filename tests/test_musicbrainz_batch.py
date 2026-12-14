@@ -6,7 +6,7 @@ import httpx
 import pytest
 from test_musicbrainz_validation import ISRC, MBID, OTHER, online_settings, online_store, recording
 
-from fingerprint_server.musicbrainz import MusicBrainzService, MusicBrainzUnavailable
+from fingerprint_server.core.musicbrainz import MusicBrainzService, MusicBrainzUnavailable
 
 
 def rows():

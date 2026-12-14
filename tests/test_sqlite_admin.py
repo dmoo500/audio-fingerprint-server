@@ -15,16 +15,16 @@ from test_artwork_images import IMAGE
 from fingerprint_server.admin.app import AdminSettings
 from fingerprint_server.admin.errors import ActionFailed
 from fingerprint_server.admin.sqlite_data import SQLiteAdminData
-from fingerprint_server.artwork import ArtworkStore
-from fingerprint_server.artwork_images import IMAGE_CACHE, ImageCache
-from fingerprint_server.database.application_keys import ApplicationKeys, initialize
-from fingerprint_server.database.codes import (
+from fingerprint_server.core.artwork import ArtworkStore
+from fingerprint_server.core.artwork.images import IMAGE_CACHE, ImageCache
+from fingerprint_server.core.database.application_keys import ApplicationKeys, initialize
+from fingerprint_server.core.database.codes import (
     SUBMISSION_ERRORS,
     SubmissionState,
     encode_submission_state,
 )
-from fingerprint_server.database.metrics import capture_hour
-from fingerprint_server.database.sqlite import Store
+from fingerprint_server.core.database.metrics import capture_hour
+from fingerprint_server.core.database.sqlite import Store
 
 
 @pytest.fixture

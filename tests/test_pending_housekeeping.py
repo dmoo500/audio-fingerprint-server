@@ -23,17 +23,17 @@ from test_musicbrainz_validation import (
     recording,
 )
 
-import fingerprint_server.database.sqlite as storage
-import fingerprint_server.database.sqlite.migrations as migrations
-from fingerprint_server.database.codes import (
+import fingerprint_server.core.database.sqlite as storage
+import fingerprint_server.core.database.sqlite.migrations as migrations
+from fingerprint_server.core.database.codes import (
     SUBMISSION_ERRORS,
     SubmissionState,
     decode_submission_state,
 )
-from fingerprint_server.database.sqlite import Store
-from fingerprint_server.musicbrainz import MusicBrainzService, VerificationPending
-from fingerprint_server.schemas import acoustic_reference_id, decode_submission
-from fingerprint_server.worker import Worker
+from fingerprint_server.core.database.sqlite import Store
+from fingerprint_server.core.musicbrainz import MusicBrainzService, VerificationPending
+from fingerprint_server.core.schemas import acoustic_reference_id, decode_submission
+from fingerprint_server.core.worker import Worker
 
 WEEK = 7 * 86400
 
@@ -116,14 +116,14 @@ def legacy_without_identifiers(store: Store) -> str:
     return reference_key
 
 
-async def test_due_missing_identifier_deletes_unused_reference_and_can_rebuild(
+async def test_due_missing_identifier_retains_unused_reference(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     caplog.set_level(logging.INFO)
     config = online_settings(tmp_path)
     store = Store(config.database, True)
     store.initialize()
-    reference_key = legacy_without_identifiers(store)
+    legacy_without_identifiers(store)
     with store.connect() as db:
         db.execute(
             "UPDATE submissions SET pending_due_at=? WHERE id='legacy'", (time.time() + WEEK,)
@@ -135,21 +135,17 @@ async def test_due_missing_identifier_deletes_unused_reference_and_can_rebuild(
         task = asyncio.create_task(Worker(store, config, client).run())
         try:
             async with asyncio.timeout(5):
-                while "reference deleted with landmarks; landmarks_deleted=1" not in caplog.text:
+                while store.get_submission("legacy")["error"] != "Submission requires an ISRC":
                     await asyncio.sleep(0.01)
         finally:
             task.cancel()
             with pytest.raises(asyncio.CancelledError):
                 await task
     with store.connect() as db:
-        assert db.execute("SELECT COUNT(*) FROM reference_tracks").fetchone()[0] == 0
-        assert db.execute("SELECT COUNT(*) FROM landmarks").fetchone()[0] == 0
+        assert db.execute("SELECT COUNT(*) FROM reference_tracks").fetchone()[0] == 1
+        assert db.execute("SELECT COUNT(*) FROM landmarks").fetchone()[0] == 1
     assert "Housekeeping checking submission legacy" in caplog.text
-    assert "reference deleted with landmarks; landmarks_deleted=1" in caplog.text
-    payload = document()
-    store.submit("corrected", json.dumps(payload), 100)
-    store.finish("corrected", reference_key, payload["metadata"], [("0" * 20, 0)], verified=True)
-    assert store.match([("0" * 20, 0)])
+    assert "reference deleted with landmarks" not in caplog.text
 
 
 @pytest.mark.parametrize("damage", ["missing", "checksum"])
@@ -173,7 +169,7 @@ async def test_damaged_reverse_index_defers_cleanup_without_stopping_worker(
         task = asyncio.create_task(Worker(store, config, client).run())
         try:
             async with asyncio.timeout(5):
-                while "cleanup deferred: damaged reverse index" not in caplog.text:
+                while store.get_submission("legacy")["error"] != "Submission requires an ISRC":
                     await asyncio.sleep(0.01)
             assert not task.done()
         finally:
@@ -250,7 +246,7 @@ def test_cleanup_retains_shared_hashes_and_removes_unused_hashes(tmp_path: Path)
         reference_id = db.execute(
             "SELECT id FROM reference_tracks WHERE reference_key!='published-reference'"
         ).fetchone()[0]
-        from fingerprint_server.database.sqlite.landmarks import insert_landmarks
+        from fingerprint_server.core.database.sqlite.landmarks import insert_landmarks
 
         insert_landmarks(db, [(bytes.fromhex("2" * 20), reference_id, 3)])
     assert store.delete_missing_identifier_submission("legacy") == (True, True, 2)
@@ -459,7 +455,7 @@ def test_schema_four_migration_preserves_all_rows_and_grace(
 
 
 @pytest.mark.parametrize("enabled", [True, False])
-async def test_missing_identifier_deletion_logged_only_when_enabled(
+async def test_missing_identifier_is_retained_with_or_without_housekeeping(
     tmp_path: Path, caplog: pytest.LogCaptureFixture, enabled: bool
 ) -> None:
     caplog.set_level(logging.INFO)
@@ -473,18 +469,15 @@ async def test_missing_identifier_deletion_logged_only_when_enabled(
         task = asyncio.create_task(Worker(store, config, client).run())
         try:
             async with asyncio.timeout(5):
-                while enabled and store.get_submission("no-id") is not None:
+                while store.get_submission("no-id")["state"] != "pending_metadata":
                     await asyncio.sleep(0.01)
                 await asyncio.sleep(0.02)
         finally:
             task.cancel()
             with pytest.raises(asyncio.CancelledError):
                 await task
-    assert ("Submission no-id deleted as unresolvable" in caplog.text) == enabled
-    if enabled:
-        assert "MusicBrainz identifier unavailable" in caplog.text
-    else:
-        assert store.get_submission("no-id")["state"] == "pending_metadata"
+    assert "Submission no-id deleted as unresolvable" not in caplog.text
+    assert store.get_submission("no-id")["state"] == "pending_metadata"
 
 
 @pytest.mark.parametrize("status", [200, 404, 503, "malformed", "incomplete"])
@@ -540,16 +533,19 @@ async def test_due_worker_success_exhaustion_or_outage(
                 await task
     if status == 200:
         assert store.get_submission("pending")["state"] == "processed"
-    elif status in (404, "incomplete"):
+    elif status == 404:
         assert store.get_submission("pending") is None
         assert "deleted after 3 unresolved" in caplog.text
+    elif status == "incomplete":
+        assert store.get_submission("pending")["state"] == "pending_metadata"
+        assert lifecycle_row(store)["pending_rechecks"] == 2
         assert (
-            "reason=MusicBrainz ISRC not found" if status == 404 else "reason=Incomplete metadata"
-        ) in caplog.text
+            "Missing required submitted metadata: album" in store.get_submission("pending")["error"]
+        )
     else:
         assert lifecycle_row(store)["pending_rechecks"] == 2
         assert lifecycle_row(store)["pending_due_at"] >= time.time() + 55
-    assert (" deleted " in caplog.text) == (status in (404, "incomplete"))
+    assert (" deleted " in caplog.text) == (status == 404)
 
 
 @pytest.mark.parametrize("invalid", [{"pending_recheck_days": 6}, {"pending_max_rechecks": 0}])
@@ -606,7 +602,7 @@ async def test_old_incomplete_cache_is_not_reused(tmp_path: Path) -> None:
     assert result["recording_mbid"] == MBID
 
 
-async def test_failed_delete_does_not_log_success(
+async def test_missing_isrc_does_not_trigger_deletion(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     caplog.set_level(logging.INFO)
@@ -629,8 +625,15 @@ async def test_failed_delete_does_not_log_success(
         store, "delete_missing_identifier_submission", fail_missing_identifier_delete
     )
     async with httpx.AsyncClient(transport=httpx.MockTransport(api)) as client:
-        with pytest.raises(sqlite3.OperationalError, match="simulated commit failure"):
-            await asyncio.wait_for(Worker(store, config, client).run(), 5)
+        task = asyncio.create_task(Worker(store, config, client).run())
+        try:
+            async with asyncio.timeout(5):
+                while store.get_submission("no-id")["state"] != "pending_metadata":
+                    await asyncio.sleep(0.01)
+        finally:
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
     assert store.get_submission("no-id") is not None
     assert " deleted " not in caplog.text
 

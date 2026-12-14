@@ -4,7 +4,7 @@ import sqlite3
 
 import pytest
 
-from fingerprint_server.database.codes import (
+from fingerprint_server.core.database.codes import (
     ARTWORK_REASONS,
     SUBMISSION_ERRORS,
     ArtworkState,

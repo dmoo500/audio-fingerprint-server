@@ -13,12 +13,13 @@ import pytest
 from aiohttp_client import AsyncClient
 from test_server import READ, UPLOAD, canonical, settings
 
-from fingerprint_server.api_state import STORE
-from fingerprint_server.app import create_app
-from fingerprint_server.database.codes import SubmissionState
-from fingerprint_server.database.sqlite import QueueFullError, Store
-from fingerprint_server.schemas import Submission, metadata_complete
-from fingerprint_server.worker import Worker
+from fingerprint_server.core.api_state import STORE
+from fingerprint_server.core.app import create_app
+from fingerprint_server.core.database.codes import SubmissionState
+from fingerprint_server.core.database.logic import RetainedMetadataConflict
+from fingerprint_server.core.database.sqlite import QueueFullError, Store
+from fingerprint_server.core.schemas import Submission, metadata_complete
+from fingerprint_server.core.worker import Worker
 
 LEGACY_SCHEMA = """
 CREATE TABLE submissions (
@@ -122,7 +123,7 @@ def metadata() -> dict[str, Any]:
     """Complete, deliberately untrimmed supplied source metadata."""
     return {
         "title": " Title ",
-        "artists": [" ", " Artist "],
+        "artists": [" Artist "],
         "album": " Album ",
         "duration": 12.0,
         "isrc": "USAAA2600001",
@@ -203,7 +204,7 @@ def test_either_valid_identifier_is_sufficient(
     assert metadata_complete(supplied) is complete
 
 
-@pytest.mark.parametrize("missing", ["title", "artists", "album", "isrc", "duration"])
+@pytest.mark.parametrize("missing", ["title", "artists", "album", "duration"])
 async def test_pending_api_state_survives_restart(tmp_path: Path, missing: str) -> None:
     """Valid incomplete documents stay durable, idle, explicitly pending and unrecognized."""
     payload = document()
@@ -340,25 +341,24 @@ def test_store_publish_defense_and_pending_capacity(tmp_path: Path) -> None:
         store.submit("another", json.dumps(payload), 10, byte_limit=1)
 
 
-def test_exact_duplicate_promotes_excluded_reference_without_acoustic_merge(tmp_path: Path) -> None:
-    """A complete resubmission repairs only the exact reference, keeping original rows."""
+def test_exact_duplicate_does_not_replace_excluded_reference_metadata(tmp_path: Path) -> None:
+    """A complete resubmission does not replace retained incomplete metadata."""
     store = legacy_store(tmp_path / "legacy.db", "{}")
     store.initialize()
     payload = document()
     store.submit("new", json.dumps(payload), 10)
-    store.finish("new", "legacy", payload["metadata"], [("0" * 20, 0)])
-    assert store.get_submission("new")["state"] == "processed"
+    with pytest.raises(RetainedMetadataConflict):
+        store.finish("new", "legacy", payload["metadata"], [("0" * 20, 0)])
+    assert store.get_submission("new")["state"] == "queued"
     assert store.get_submission("old")["state"] == "pending_metadata"
-    assert store.match([("0" * 20, 0)])[0]["metadata"] == payload["metadata"]
+    assert store.match([("0" * 20, 0)]) == []
     with store.connect() as db:
         assert db.execute("SELECT count(*) FROM reference_tracks").fetchone()[0] == 1
+        assert db.execute("SELECT metadata FROM reference_tracks").fetchone()[0] == "{}"
         assert db.execute("SELECT count(*) FROM landmarks").fetchone()[0] == 1
         assert db.execute("SELECT document FROM submissions WHERE id='old'").fetchone()[0] == "{}"
     store.initialize()
-    assert store.match([("0" * 20, 0)])
-    store.submit("later", json.dumps(payload), 10)
-    store.finish("later", "legacy", {**payload["metadata"], "title": "Conflict"}, [])
-    assert store.match([("0" * 20, 0)])[0]["metadata"] == payload["metadata"]
+    assert store.match([("0" * 20, 0)]) == []
 
 
 async def test_worker_defers_unresolved_legacy_incomplete_queue(tmp_path: Path) -> None:

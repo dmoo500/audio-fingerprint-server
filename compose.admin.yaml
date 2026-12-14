@@ -9,7 +9,7 @@ services:
     command:
       - python
       - -m
-      - fingerprint_server.aiohttp_runner
+      - fingerprint_server.shared.aiohttp.runner
       - fingerprint_server.admin
       - --host
       - 0.0.0.0

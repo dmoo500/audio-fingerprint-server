@@ -15,7 +15,7 @@ uv venv --python 3.14
 uv pip install -e '.[dev]'
 export FP_UPLOAD_KEY="$(uv run --no-sync python -c 'import secrets; print(secrets.token_urlsafe(32))')"
 export FP_READ_KEY="$(uv run --no-sync python -c 'import secrets; print(secrets.token_urlsafe(32))')"
-uv run --no-sync python -m fingerprint_server.aiohttp_runner fingerprint_server.app --port 8097
+uv run --no-sync python -m fingerprint_server.shared.aiohttp.runner fingerprint_server.core.app --port 8097
 ```
 
 Keep these keys privately for your session. Set the MA provider's URL to `http://localhost:8097` and its API key to `FP_UPLOAD_KEY` when MA runs on the same machine. MA in another container needs a reachable HTTPS destination; localhost there means that container, not this host. Do not relax the MA provider's HTTP guard.
@@ -28,7 +28,7 @@ Enable sharing in MA **before** analyzing reference tracks. Old private analyses
 
 ### Gateway admission protection
 
-The HTTP runner loads the packaged `fingerprint_server/logging.json` in Docker and native runs. Console output contains Unix epoch seconds with millisecond precision, severity, logger name and message. For example: `1794764000.125 INFO: [fingerprint_server.worker] ...`. Gateway access logs are JSON with numeric Unix `timestamp`, `level`, method, path and status; Nginx/APISIX native diagnostic logs retain their own format.
+The HTTP runner loads the packaged `fingerprint_server/logging.json` in Docker and native runs. Console output contains Unix epoch seconds with millisecond precision, severity, logger name and message. For example: `1794764000.125 INFO: [fingerprint_server.core.worker.service] ...`. Gateway access logs are JSON with numeric Unix `timestamp`, `level`, method, path and status; Nginx/APISIX native diagnostic logs retain their own format.
 
 Backend access lines include elapsed application time, for example `"POST /api/v1/dejavu/submissions HTTP/1.1" 202 duration_ms=42.31 complete=true`. The monotonic timer includes request-body handling and sending the response through the application, not gateway/network transit or subsequent asynchronous worker processing. `complete=false` indicates an interrupted response or failure; when no response status was sent, the log reports 500. Query strings and credentials are omitted. Gateway JSON access logs additionally report `duration_seconds` (whole gateway request) and `upstream_seconds` (backend response time, or `"-"` when no backend was contacted). These are seconds, unlike the backend's `duration_ms`. Restart the gateway after changing its log format. Packaged logging suppresses Uvicorn's duplicate, untimed access lines; the duration lines also work in native development runs.
 
@@ -87,14 +87,14 @@ export FP_DATABASE_BACKEND=postgres
 export FP_POSTGRES_SCHEMA=fingerprints
 
 # Terminal / process 1: HTTP API only
-FP_SERVICE_ROLE=api uv run --no-sync python -m fingerprint_server.aiohttp_runner \
-  fingerprint_server.app --port 8097
+FP_SERVICE_ROLE=api uv run --no-sync python -m fingerprint_server.shared.aiohttp.runner \
+  fingerprint_server.core.app --port 8097
 
 # Terminal / process 2: one ingestion worker, no HTTP listener
-FP_SERVICE_ROLE=worker uv run --no-sync python -m fingerprint_server.worker_runtime
+FP_SERVICE_ROLE=worker uv run --no-sync python -m fingerprint_server.core.worker.runtime
 ```
 
-For a combined process, omit `FP_SERVICE_ROLE` and start Uvicorn as above. In Compose, add a private override supplying the libpq variables or an `env_file` to `fingerprints`; the base files forward the backend and schema selection, not database passwords. Splitting roles additionally requires a separate worker service with the same environment/network and command `["python", "-m", "fingerprint_server.worker_runtime"]`, while setting `FP_SERVICE_ROLE=api` on the HTTP service. Do not publish a worker port.
+For a combined process, omit `FP_SERVICE_ROLE` and start Uvicorn as above. In Compose, add a private override supplying the libpq variables or an `env_file` to `fingerprints`; the base files forward the backend and schema selection, not database passwords. Splitting roles additionally requires a separate worker service with the same environment/network and command `["python", "-m", "fingerprint_server.core.worker.runtime"]`, while setting `FP_SERVICE_ROLE=api` on the HTTP service. Do not publish a worker port.
 
 By default PostgreSQL session locks reject a second API process, and they always reject a second worker for the same database/schema. Opt-in API replicas use shared API membership; they cannot overlap an exclusive combined/default API process. Use stop-then-start / `Recreate` when changing modes or replacing the worker; rolling schema upgrades are not supported. Ownership connections are checked every five seconds; loss stops the local worker and makes the API reject requests. A worker token fences stale mutations after another worker takes ownership. `/health` and upload admission require a running local worker, or an external worker with both a held lock and a heartbeat younger than twenty seconds. Database failures surface as errors, not successful empty matches. The standalone worker polls for new work every second; the combined process retains immediate local wakeups.
 
@@ -146,6 +146,6 @@ The compact tables use fewer active pages, but SQLite reuses freed pages rather 
 
 For a downgrade, stop the service and restore the pre-upgrade backup using SQLite's backup tooling before starting the older executable. Do not run old code against the compact schema or copy over a database while its WAL/SHM files are still in use. A restore loses uploads accepted after that backup; retain the upgraded database separately if those later uploads need recovery.
 
-If a schema 16 reference/hash block is damaged, recognition continues unchanged, but deleting that reference fails with a `ReverseIndexError` without deleting anything, and housekeeping defers the affected pair. With the service stopped and a backup taken, `rebuild_reference_blocks` from `fingerprint_server.database.sqlite.reverse_index` rebuilds and verifies all blocks from the postings inside one transaction; alternatively restore a backup.
+If a schema 16 reference/hash block is damaged, recognition continues unchanged, but deleting that reference fails with a `ReverseIndexError` without deleting anything, and housekeeping defers the affected pair. With the service stopped and a backup taken, `rebuild_reference_blocks` from `fingerprint_server.core.database.sqlite.reverse_index` rebuilds and verifies all blocks from the postings inside one transaction; alternatively restore a backup.
 
 Stop all API, worker and administration processes before upgrading; PostgreSQL needs a separately verified backup. Startup migrates PostgreSQL row formats 1 and 3 to 5 and postings formats 2 and 4 to 6, preserving the landmark layout. Do not run older binaries against the upgraded database. `migration_info.sqlite_schema_version` records importer provenance, not the runtime's schema version. A storage-only change does not bump the API. An incompatible API change needs a new route version and coordinated producer support. A new acoustic format needs an explicit `format_id`, receiver support before producers enable it, and a compatibility decision; a DB migration never relabels old fingerprints.

@@ -6,8 +6,20 @@
 
 ```text
 fingerprint_server/
-  app.py                 Fingerprint service startup and middleware
-  api.py                 Fingerprint API routes and admission
+  core/                  Fingerprint API, ingestion, storage and metadata verification
+    app.py               Fingerprint service startup and middleware
+    api.py               Fingerprint API routes and admission
+    artwork/             Artwork resolution and caches
+    audiodb/             TheAudioDB client and checker
+    discogs/             Local index, checker and updater
+    metadata/            Common checker interface and coordination
+    musicbrainz/         MusicBrainz client, checker and verification
+    worker/              Ingestion lifecycle, review and housekeeping
+    database/
+      sqlite/            SQLite store, queue, metadata projection and migrations
+      postgres/          PostgreSQL store, queue, schema and experimental postings
+  shared/                Utilities used across services
+    aiohttp/             HTTP middleware and service runner
   recognition/           Optional standalone public microphone app
     app.py               Recognition startup, browser headers and static assets
     api.py               Public JSON routes and admission
@@ -20,22 +32,12 @@ fingerprint_server/
     api/                 Private JSON routes, grouped by dashboard, tables, reviews and keys
     data.py              Bounded metadata queries and guarded actions
     dist/                Generated administrator frontend assets
-  database/
-    __init__.py          Backend selection
-    sqlite/              SQLite store, queue, metadata projection and migrations
-    postgres/            PostgreSQL store, queue, schema and experimental postings
-    codes.py             Shared storage codes and text decoding
-    logic.py             Backend-independent coverage and matching decisions
-  artwork_store.py       Artwork queue, cache and storage migration
-  musicbrainz.py         Metadata verification and identifier batching
-  musicbrainz_client.py  Shared HTTP transport, cache, pacing and cooldown
-  musicbrainz_parsing.py Pure recording/release response validation
-  musicbrainz_errors.py  Typed verification and upstream failure outcomes
-  worker.py              Ingestion lifecycle
-  runtime.py             Process ownership and shutdown
+  gateway.py             Gateway configuration and credential CLI
 scripts/                 Offline migration, benchmark and maintenance tools
-recognition-frontend/    Vue, TypeScript and Vite recognition website
-admin-frontend/          Vue, TypeScript and Vite administrator website
+frontend/
+  recognition/           Vue, TypeScript and Vite recognition website
+  admin/                 Vue, TypeScript and Vite administrator website
+  shared/                Code shared by the frontends
 tests/                   Unit tests and opt-in isolated integration tests
 docs/
   operations/            Deployment, admin, credentials, migrations and replicas
@@ -43,7 +45,7 @@ docs/
   reference/             Standalone generated API-reference website
 ```
 
-Public start commands remain `fingerprint_server.app:app`, `python -m fingerprint_server.aiohttp_runner fingerprint_server.admin --port 8099` and `python -m fingerprint_server.worker_runtime`. The optional public app starts with `python -m fingerprint_server.aiohttp_runner fingerprint_server.recognition --port 8100`; see [configuration and admission limits](operations/recognition.md). These are separate services in the same repository. Recognition calls the fingerprint API over HTTP rather than opening the database. Admin uses its own authenticated routes and the shared storage adapters. Storage modules are internal; their imports now live under `fingerprint_server.database`. No stored schema, API or fingerprint format changes are involved in this reorganization.
+Start the API with `fingerprint_server.core.app:app`, the admin service with `python -m fingerprint_server.shared.aiohttp.runner fingerprint_server.admin --port 8099`, and the standalone worker with `python -m fingerprint_server.core.worker.runtime`. The optional public app starts with `python -m fingerprint_server.shared.aiohttp.runner fingerprint_server.recognition --port 8100`; see [configuration and admission limits](operations/recognition.md). Update custom service definitions using the old module paths before upgrading. These are separate services in the same repository. Recognition calls the fingerprint API over HTTP rather than opening the database. Admin uses its own authenticated routes and the shared storage adapters. Storage modules are internal; their imports live under `fingerprint_server.core.database`. No stored schema, API or fingerprint format changes are involved in this reorganization.
 
 Keep productive Python modules at most 500 lines by separating coherent responsibilities rather than compressing formatting. MusicBrainz verification retains its public service and exception imports; parsing is synchronous and IO-free, while transport keeps the same shared client and cooldown state.
 
@@ -70,8 +72,8 @@ Private environment files, common private-key containers and credential JSON fil
 ```sh
 pnpm install --frozen-lockfile
 pnpm lint:check
-cd recognition-frontend && pnpm install --frozen-lockfile && pnpm build && pnpm test && cd ..
-cd admin-frontend && pnpm install --frozen-lockfile && pnpm build && pnpm test && cd ..
+cd frontend/recognition && pnpm install --frozen-lockfile && pnpm build && pnpm test && cd ../..
+cd frontend/admin && pnpm install --frozen-lockfile && pnpm build && pnpm test && cd ../..
 uv run --no-sync pytest -q
 uv run --no-sync ruff check .
 uv run --no-sync ruff format --check .

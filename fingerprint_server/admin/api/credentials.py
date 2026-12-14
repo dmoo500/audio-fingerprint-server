@@ -13,9 +13,9 @@ from fingerprint_server.admin.api.dependencies import data_for
 from fingerprint_server.admin.api.request import parse_model
 from fingerprint_server.admin.audit import ACTION
 from fingerprint_server.admin.state import CONFIG_KEY, GATEWAY_KEY
-from fingerprint_server.aiohttp_support import HTTPError
-from fingerprint_server.async_utils import run_sync
-from fingerprint_server.database.application_keys import ApplicationKeys
+from fingerprint_server.core.database.application_keys import ApplicationKeys
+from fingerprint_server.shared.aiohttp.support import HTTPError
+from fingerprint_server.shared.async_utils import run_sync
 
 LOGGER = logging.getLogger(__name__)
 

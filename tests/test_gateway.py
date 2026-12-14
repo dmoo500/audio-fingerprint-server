@@ -12,11 +12,11 @@ from aiohttp_client import AsyncClient
 from pydantic import SecretStr, ValidationError
 from test_server import READ, UPLOAD, audio, canonical, document, settings
 
-from fingerprint_server.api_state import WORKER
-from fingerprint_server.app import create_app
-from fingerprint_server.async_utils import run_sync
+from fingerprint_server.core.api_state import WORKER
+from fingerprint_server.core.app import create_app
+from fingerprint_server.core.schemas import Submission
 from fingerprint_server.gateway import configure, main, provision
-from fingerprint_server.schemas import Submission
+from fingerprint_server.shared.async_utils import run_sync
 
 APPLICATION = "test-fingerprint-application-key-with-24-characters"
 

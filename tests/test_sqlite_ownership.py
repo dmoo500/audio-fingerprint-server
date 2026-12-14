@@ -8,9 +8,9 @@ from pathlib import Path
 import pytest
 from test_server import settings
 
-from fingerprint_server.database.sqlite import Store
-from fingerprint_server.runtime import runtime
-from fingerprint_server.worker import Worker
+from fingerprint_server.core.database.sqlite import Store
+from fingerprint_server.core.runtime import runtime
+from fingerprint_server.core.worker import Worker
 
 
 async def test_second_runtime_cannot_recover_an_active_submission(
@@ -34,8 +34,8 @@ async def test_second_runtime_cannot_recover_an_active_submission(
                 "-c",
                 "import asyncio,sys; "
                 "from pathlib import Path; "
-                "from fingerprint_server.runtime import runtime; "
-                "from fingerprint_server.settings import Settings; "
+                "from fingerprint_server.core.runtime import runtime; "
+                "from fingerprint_server.core.settings import Settings; "
                 "config=Settings(database=Path(sys.argv[1]),"
                 "upload_key='synthetic-upload-key-for-tests',"
                 "read_key='synthetic-read-key-for-tests'); "
@@ -91,7 +91,7 @@ def test_owner_is_released_when_process_exits(tmp_path: Path) -> None:
             sys.executable,
             "-c",
             "import os,sys; from pathlib import Path; "
-            "from fingerprint_server.database.sqlite import Store; "
+            "from fingerprint_server.core.database.sqlite import Store; "
             "owner=Store(Path(sys.argv[1])).owner(); owner.__enter__(); os._exit(0)",
             str(path),
         ],

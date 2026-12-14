@@ -16,15 +16,15 @@ import pytest
 from test_metadata_gate import document, use_legacy_landmark_layout
 from test_server import settings
 
-from fingerprint_server.database.codes import SubmissionState
-from fingerprint_server.database.sqlite import Store
-from fingerprint_server.musicbrainz import (
+from fingerprint_server.core.database.codes import SubmissionState
+from fingerprint_server.core.database.sqlite import Store
+from fingerprint_server.core.musicbrainz import (
     EnrichmentError,
     MusicBrainzService,
     VerificationPending,
 )
-from fingerprint_server.schemas import Submission
-from fingerprint_server.worker import Worker
+from fingerprint_server.core.schemas import Submission
+from fingerprint_server.core.worker import Worker
 
 MBID = "00000000-0000-4000-8000-000000000001"
 OTHER = "00000000-0000-4000-8000-000000000002"
@@ -37,6 +37,7 @@ def recording(mbid: str = MBID, albums: list[str] | None = None) -> dict[str, An
     return {
         "id": mbid,
         "title": "Title",
+        "length": 12000,
         "artist-credit": [{"name": "Artist", "artist": {"name": "Artist"}}],
         "isrcs": [ISRC],
         "releases": [
@@ -204,7 +205,7 @@ def test_unresolved_album_is_not_guessed(releases, release_count):
     assert "album" not in result
 
 
-async def test_worker_publishes_only_after_unique_non_compilation_album(tmp_path):
+async def test_worker_does_not_fill_missing_album_from_musicbrainz(tmp_path):
     source = recording()
     source["releases"] = [
         {"title": "Single", "release-group": {"primary-type": "Single"}},
@@ -232,12 +233,10 @@ async def test_worker_publishes_only_after_unique_non_compilation_album(tmp_path
         row = await run_until_idle(
             Worker(store, online_settings(tmp_path), client), store, "submission"
         )
-    assert row["state"] == "processed"
+    assert row["state"] == "pending_metadata"
+    assert "album" in row["error"]
     with store.connect() as db:
-        saved = db.execute(
-            "SELECT metadata FROM reference_tracks WHERE reference_key=?", (row["reference_id"],)
-        ).fetchone()
-    assert json.loads(saved["metadata"])["album"] == "Studio"
+        assert db.execute("SELECT COUNT(*) FROM reference_tracks").fetchone()[0] == 0
 
 
 async def test_agreement_and_conflict(tmp_path: Path) -> None:
@@ -332,16 +331,12 @@ async def test_multiple_isrc_recordings_confirm_identifier_without_guessing_meta
         worker = Worker(store, online_settings(tmp_path), client)
         assert await worker.musicbrainz.verify(supplied) == supplied
         row = await run_until_idle(worker, store, "submission")
-    assert row["state"] == ("processed" if complete_metadata else "pending_metadata")
+    assert row["state"] == "pending_metadata"
     with store.connect() as db:
         references = db.execute("SELECT metadata,recording_key FROM reference_tracks").fetchall()
-    if complete_metadata:
-        assert len(references) == 1
-        assert json.loads(references[0]["metadata"]) == supplied
-        assert references[0]["recording_key"] is None
-    else:
-        assert "Incomplete metadata" in row["error"]
-        assert references == []
+    assert references == []
+    if not complete_metadata:
+        assert "Missing required submitted metadata: album" in row["error"]
 
 
 async def test_multiple_isrc_selects_only_matching_candidate(tmp_path: Path) -> None:
@@ -435,9 +430,8 @@ def test_existing_reference_association_preserves_metadata(
         supplied["title"] = "Different"
     store.finish("submission", "reference", supplied, [], verified=True)
     row = db.execute("SELECT metadata,recording_key FROM reference_tracks").fetchone()
-    expected = metadata if conflict else {**metadata, "recording_mbid": MBID}
-    assert json.loads(row["metadata"]) == expected
-    assert row["recording_key"] == (None if conflict else MBID.replace("-", ""))
+    assert json.loads(row["metadata"]) == metadata
+    assert row["recording_key"] is None
     db.close()
 
 
@@ -482,7 +476,7 @@ async def test_ambiguous_album_remains_pending(tmp_path: Path) -> None:
             Worker(store, online_settings(tmp_path), client), store, "submission"
         )
     assert row["state"] == "pending_metadata"
-    assert "Incomplete metadata" in row["error"]
+    assert "Missing required submitted metadata" in row["error"]
     assert store.match([("0" * 20, 0)]) == []
 
 
@@ -558,8 +552,9 @@ async def test_transition_preserves_retained_metadata_and_pending_documents(tmp_
     assert online.statistics()["references"]["excluded"] == 1
     async with httpx.AsyncClient(transport=httpx.MockTransport(api)) as client:
         row = await run_until_idle(Worker(online, online_settings(tmp_path), client), online, "old")
-    assert row["state"] == "processed"
-    assert online.match([("0" * 20, 0)])[0]["metadata"]["title"] == payload["metadata"]["title"]
+    assert row["state"] == "pending_metadata"
+    assert row["error"] == "Submission requires an ISRC"
+    assert online.match([("0" * 20, 0)]) == []
     with online.connect() as db:
         assert db.execute("SELECT document FROM submissions WHERE id='old'").fetchone()[0] == (
             json.dumps(incomplete)
@@ -577,7 +572,7 @@ async def test_disable_restores_offline_gate_after_unresolved_lookup(tmp_path: P
     ) as client:
         row = await run_until_idle(Worker(online, online_settings(tmp_path), client), online, "new")
     assert row["state"] == "pending_metadata"
-    assert "not found" in row["error"]
+    assert "missing or incomplete" in row["error"]
     assert not online.match([("0" * 20, 0)])
 
     offline = Store(path)
@@ -616,7 +611,7 @@ async def test_publication_logged_only_after_verification(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     caplog.set_level(logging.INFO, logger="uvicorn.error.fingerprint.worker")
-    caplog.set_level(logging.INFO, logger="fingerprint_server.worker")
+    caplog.set_level(logging.INFO, logger="fingerprint_server.core.worker")
     store = online_store(tmp_path)
     store.submit("valid", json.dumps(document()), 10)
     async with httpx.AsyncClient(transport=httpx.MockTransport(api)) as client:
@@ -643,11 +638,10 @@ async def test_publication_logged_only_after_verification(
             Worker(store, online_settings(tmp_path), client),
             store,
             "missing",
-            completed=lambda: f"api_call=GET /recording/{OTHER}" in caplog.text,
         )
     assert result["state"] == "pending_metadata"
     assert "verified with MusicBrainz and published" not in caplog.text
-    assert f"api_call=GET /recording/{OTHER}" in caplog.text
+    assert result["error"] == "Submission requires an ISRC"
 
 
 async def test_conflict_cannot_replace_verified_acoustic_duplicate(tmp_path: Path) -> None:

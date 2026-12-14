@@ -7,7 +7,7 @@ from aiohttp import web
 from pydantic import BaseModel, ValidationError
 
 from fingerprint_server.admin.data import Dataset, Filter
-from fingerprint_server.aiohttp_support import HTTPError
+from fingerprint_server.shared.aiohttp.support import HTTPError
 
 
 async def parse_model[Model: BaseModel](request: web.Request, model: type[Model]) -> Model:

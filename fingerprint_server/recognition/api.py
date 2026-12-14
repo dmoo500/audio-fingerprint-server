@@ -16,14 +16,14 @@ from urllib.parse import urlsplit
 from aiohttp import web
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
-from fingerprint_server.aiohttp_support import HTTPError, bounded_body
-from fingerprint_server.artwork_images import IMAGE_CACHE
-from fingerprint_server.async_utils import run_sync
-from fingerprint_server.http_utils import trusted_image
+from fingerprint_server.core.artwork.images import IMAGE_CACHE
 from fingerprint_server.recognition.accounts import account_routes
 from fingerprint_server.recognition.history import COOKIE, HISTORY_KEY
 from fingerprint_server.recognition.settings import SETTINGS_KEY
 from fingerprint_server.recognition.upstream import CLIENT_KEY, upstream
+from fingerprint_server.shared.aiohttp.support import HTTPError, bounded_body
+from fingerprint_server.shared.async_utils import run_sync
+from fingerprint_server.shared.http_utils import trusted_image
 
 LOGGER = logging.getLogger(__name__)
 SAMPLE_RATE = TypeAdapter(Annotated[int, Field(ge=8000, le=192000)])

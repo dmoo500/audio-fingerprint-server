@@ -16,17 +16,17 @@ from test_metadata_gate import (
     use_schema_twelve_landmark_layout,
 )
 
-from fingerprint_server.database.logic import MAX_MATCH_CANDIDATES
-from fingerprint_server.database.sqlite import MATCH_QUERY, QueryTooBroadError, Store
-from fingerprint_server.database.sqlite.landmarks import (
+from fingerprint_server.core.database.logic import MAX_MATCH_CANDIDATES
+from fingerprint_server.core.database.sqlite import MATCH_QUERY, QueryTooBroadError, Store
+from fingerprint_server.core.database.sqlite.landmarks import (
     delete_reference_landmarks,
     insert_landmarks,
 )
-from fingerprint_server.database.sqlite.migrations import (
+from fingerprint_server.core.database.sqlite.migrations import (
     DB_SCHEMA_VERSION,
     _migrate_binary_landmarks,
 )
-from fingerprint_server.database.sqlite.reverse_index import iter_reference_pairs
+from fingerprint_server.core.database.sqlite.reverse_index import iter_reference_pairs
 
 
 def snapshot(path: Path) -> list[tuple[str, list[tuple[object, ...]]]]:
@@ -169,7 +169,7 @@ def test_failed_migration_rolls_back_without_reset(tmp_path: Path, failure: str)
 
         with (
             patch(
-                "fingerprint_server.database.sqlite.migrations._migrate_binary_landmarks",
+                "fingerprint_server.core.database.sqlite.migrations._migrate_binary_landmarks",
                 side_effect=fail_after_rebuild,
             ),
             pytest.raises(RuntimeError, match="interrupted"),
@@ -284,7 +284,7 @@ def test_schema_ten_dictionary_upgrade_preserves_shared_hashes_and_backup(tmp_pa
 
 
 def test_dictionary_migration_rolls_back_and_can_retry(tmp_path: Path) -> None:
-    from fingerprint_server.database.sqlite.migrations import _migrate_landmark_dictionary
+    from fingerprint_server.core.database.sqlite.migrations import _migrate_landmark_dictionary
 
     store = Store(tmp_path / "schema-ten.db")
     store.initialize()
@@ -301,7 +301,7 @@ def test_dictionary_migration_rolls_back_and_can_retry(tmp_path: Path) -> None:
 
     with (
         patch(
-            "fingerprint_server.database.sqlite.migrations._migrate_landmark_dictionary",
+            "fingerprint_server.core.database.sqlite.migrations._migrate_landmark_dictionary",
             side_effect=interrupt,
         ),
         pytest.raises(RuntimeError, match="interrupted dictionary"),
@@ -345,7 +345,7 @@ def test_schema_twelve_reverse_index_upgrade_preserves_and_deletes_landmarks(
 
 
 def test_schema_twelve_reverse_index_failure_rolls_back(tmp_path: Path) -> None:
-    from fingerprint_server.database.sqlite.migrations import migrate_reference_hashes
+    from fingerprint_server.core.database.sqlite.migrations import migrate_reference_hashes
 
     store = Store(tmp_path / "interrupted.db")
     store.initialize()
@@ -362,7 +362,7 @@ def test_schema_twelve_reverse_index_failure_rolls_back(tmp_path: Path) -> None:
 
     with (
         patch(
-            "fingerprint_server.database.sqlite.migrations.migrate_reference_hashes",
+            "fingerprint_server.core.database.sqlite.migrations.migrate_reference_hashes",
             side_effect=interrupt,
         ),
         pytest.raises(RuntimeError, match="interrupted reverse index migration"),
@@ -457,7 +457,7 @@ def test_failed_migration_can_be_retried_from_original_data(tmp_path: Path) -> N
     store = legacy_store(tmp_path / "retry.db", json.dumps(metadata()))
     with (
         patch(
-            "fingerprint_server.database.sqlite.migrations._migrate_binary_landmarks",
+            "fingerprint_server.core.database.sqlite.migrations._migrate_binary_landmarks",
             side_effect=RuntimeError("interrupted"),
         ),
         pytest.raises(RuntimeError, match="interrupted"),

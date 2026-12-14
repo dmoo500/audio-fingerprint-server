@@ -3,10 +3,10 @@
 from pathlib import Path
 
 from fingerprint_server.admin.history import ARTWORK, QUEUE, RECORDINGS, chart
-from fingerprint_server.artwork import ArtworkStore
-from fingerprint_server.database.codes import ArtworkState, SubmissionState
-from fingerprint_server.database.metrics import HISTORY_HOURS, capture_hour
-from fingerprint_server.database.sqlite import Store
+from fingerprint_server.core.artwork import ArtworkStore
+from fingerprint_server.core.database.codes import ArtworkState, SubmissionState
+from fingerprint_server.core.database.metrics import HISTORY_HOURS, capture_hour
+from fingerprint_server.core.database.sqlite import Store
 
 
 def assert_hourly_sampling(store) -> None:

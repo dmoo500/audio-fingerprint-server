@@ -11,14 +11,14 @@ import pytest
 from audio_fingerprint import FORMAT_ID, LEGACY_FORMAT_ID, SAMPLE_RATE
 from test_musicbrainz_validation import online_settings
 
-from fingerprint_server.artwork_store import ArtworkStore
-from fingerprint_server.database import Storage
-from fingerprint_server.database.codes import SubmissionState
-from fingerprint_server.database.sqlite import Store
-from fingerprint_server.database.sqlite.reverse_index import ReverseIndexError
-from fingerprint_server.reference_housekeeping import ReferenceHousekeeping, contained_offset
-from fingerprint_server.schemas import acoustic_reference_id, decode_submission
-from fingerprint_server.worker import Worker
+from fingerprint_server.core.artwork.store import ArtworkStore
+from fingerprint_server.core.database import Storage
+from fingerprint_server.core.database.codes import SubmissionState
+from fingerprint_server.core.database.sqlite import Store
+from fingerprint_server.core.database.sqlite.reverse_index import ReverseIndexError
+from fingerprint_server.core.schemas import acoustic_reference_id, decode_submission
+from fingerprint_server.core.worker import Worker
+from fingerprint_server.core.worker.housekeeping import ReferenceHousekeeping, contained_offset
 
 MBID = "e9c2a2a3-4f4b-4b6a-9c31-3a8b2f3c7f10"
 
@@ -191,7 +191,7 @@ def test_cleanup_rolls_back_if_reverse_index_fails_during_deletion(
         raise ReverseIndexError("simulated damaged block")
 
     monkeypatch.setattr(
-        "fingerprint_server.reference_housekeeping.delete_reference_landmarks", fail_delete
+        "fingerprint_server.core.worker.housekeeping.delete_reference_landmarks", fail_delete
     )
     assert ReferenceHousekeeping(store).check_next((0, 0)) == (1, 2)
     assert "damaged reverse index" in caplog.text

@@ -7,11 +7,11 @@ from unittest.mock import patch
 import pytest
 from test_metadata_gate import LEGACY_LANDMARK_SCHEMA
 
-from fingerprint_server.database.codes import SubmissionState
-from fingerprint_server.database.review_schema import REVIEW_TABLE
-from fingerprint_server.database.sqlite import Store
-from fingerprint_server.database.sqlite.metadata import TABLE, TRIGGERS
-from fingerprint_server.database.sqlite.migrations import (
+from fingerprint_server.core.database.codes import SubmissionState
+from fingerprint_server.core.database.review_schema import REVIEW_TABLE
+from fingerprint_server.core.database.sqlite import Store
+from fingerprint_server.core.database.sqlite.metadata import TABLE, TRIGGERS
+from fingerprint_server.core.database.sqlite.migrations import (
     DB_SCHEMA_VERSION,
     LANDMARK_SCHEMA,
     SCHEMA,
@@ -129,7 +129,7 @@ def test_v9_migration_preserves_rows_reviews_indexes_and_backup(tmp_path: Path) 
 
 @pytest.mark.parametrize("error", (sqlite3.OperationalError, TypeError))
 def test_v9_migration_failure_rolls_back(tmp_path: Path, error: type[Exception]) -> None:
-    from fingerprint_server.database.sqlite.migrations import _migrate_submission_codes
+    from fingerprint_server.core.database.sqlite.migrations import _migrate_submission_codes
 
     path = tmp_path / "legacy.db"
     legacy_v9(path)
@@ -141,7 +141,7 @@ def test_v9_migration_failure_rolls_back(tmp_path: Path, error: type[Exception])
 
     with (
         patch(
-            "fingerprint_server.database.sqlite.migrations._migrate_submission_codes",
+            "fingerprint_server.core.database.sqlite.migrations._migrate_submission_codes",
             fail_after_rebuild,
         ),
         pytest.raises(error, match="simulated failure"),

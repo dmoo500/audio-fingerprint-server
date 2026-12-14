@@ -10,8 +10,8 @@ from test_postgres_migration import postgres as postgres
 from test_postgres_migration import source as source
 from test_postgres_reverse_migration import reverse as reverse
 
-from fingerprint_server.database.postgres import FORMAT_VERSION
-from fingerprint_server.database.postgres.postings import insert
+from fingerprint_server.core.database.postgres import FORMAT_VERSION
+from fingerprint_server.core.database.postgres.postings import insert
 
 
 @pytest.fixture

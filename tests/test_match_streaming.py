@@ -8,9 +8,9 @@ from pathlib import Path
 import pytest
 from test_metadata_gate import metadata
 
-from fingerprint_server.database import logic
-from fingerprint_server.database.logic import QueryTooBroadError, rank_matches
-from fingerprint_server.database.sqlite import Store
+from fingerprint_server.core.database import logic
+from fingerprint_server.core.database.logic import QueryTooBroadError, rank_matches
+from fingerprint_server.core.database.sqlite import Store
 
 
 def test_streaming_matches_original_ranking_for_shuffled_repeated_evidence() -> None:
@@ -122,7 +122,7 @@ def test_match_uses_one_snapshot_for_publication_and_metadata(
             )
         return rank_matches(query, rows, read_metadata)
 
-    monkeypatch.setattr("fingerprint_server.database.sqlite.rank_matches", update_during_match)
+    monkeypatch.setattr("fingerprint_server.core.database.sqlite.rank_matches", update_during_match)
     result = store.match([("0" * 20, 1)])
     assert [item["reference_id"] for item in result] == ["first"]
     assert result[0]["metadata"] == metadata()

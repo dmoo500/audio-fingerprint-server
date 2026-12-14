@@ -11,7 +11,7 @@ import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestServer
 
-from fingerprint_server.aiohttp_runner import AccessLogger
+from fingerprint_server.shared.aiohttp.runner import AccessLogger
 
 
 def test_console_format_has_unix_timestamp_and_level() -> None:
@@ -19,7 +19,7 @@ def test_console_format_has_unix_timestamp_and_level() -> None:
         (Path(__file__).parents[1] / "fingerprint_server" / "logging.json").read_text()
     )
     formatter = logging.Formatter(config["formatters"]["standard"]["format"])
-    for name in ("fingerprint_server.worker", "aiohttp.server", "fingerprint_server.access"):
+    for name in ("fingerprint_server.core.worker", "aiohttp.server", "fingerprint_server.access"):
         record = logging.LogRecord(name, logging.INFO, __file__, 1, "verified", (), None)
         record.created = 1_794_764_000.125
         assert formatter.format(record) == f"1794764000.125 INFO: [{name}] verified"

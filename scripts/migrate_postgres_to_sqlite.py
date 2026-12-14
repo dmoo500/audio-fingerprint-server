@@ -17,19 +17,19 @@ import psycopg
 from migrate_sqlite_to_postgres import COPY_HEADER, COPY_TRAILER, LANDMARK_ROW, validate_source
 from psycopg import sql
 
-from fingerprint_server.database.application_keys import REGISTRY_VERSION
-from fingerprint_server.database.codes import (
+from fingerprint_server.core.database.application_keys import REGISTRY_VERSION
+from fingerprint_server.core.database.codes import (
     ARTWORK_REASONS,
     SUBMISSION_ERRORS,
     ArtworkState,
     SubmissionState,
 )
-from fingerprint_server.database.postgres.postings import (
+from fingerprint_server.core.database.postgres.postings import (
     LEGACY_POSTINGS_VERSION,
     POSTINGS_VERSION,
     PREVIOUS_POSTINGS_VERSION,
 )
-from fingerprint_server.database.postgres.schema import (
+from fingerprint_server.core.database.postgres.schema import (
     EXTENSION_TABLES,
     FORMAT_VERSION,
     LEGACY_FORMAT_VERSION,
@@ -37,11 +37,11 @@ from fingerprint_server.database.postgres.schema import (
     SQLITE_SCHEMA_VERSION,
     TABLES,
 )
-from fingerprint_server.database.sqlite.documents import DOCUMENT_GUARDS
-from fingerprint_server.database.sqlite.landmarks import insert_landmarks
-from fingerprint_server.database.sqlite.metadata import install_projection
-from fingerprint_server.database.sqlite.migrations import SCHEMA
-from fingerprint_server.database.sqlite.reverse_index import rebuild_reference_blocks
+from fingerprint_server.core.database.sqlite.documents import DOCUMENT_GUARDS
+from fingerprint_server.core.database.sqlite.landmarks import insert_landmarks
+from fingerprint_server.core.database.sqlite.metadata import install_projection
+from fingerprint_server.core.database.sqlite.migrations import SCHEMA
+from fingerprint_server.core.database.sqlite.reverse_index import rebuild_reference_blocks
 
 LOGGER = logging.getLogger(__name__)
 

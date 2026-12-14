@@ -9,7 +9,7 @@ from aiohttp_client import AsyncClient
 from test_artwork_images import IMAGE, ImageStream
 from test_recognition import HEADERS, ORIGIN, PCM, matched, settings
 
-from fingerprint_server.artwork_images import IMAGE_CACHE, ImageCache
+from fingerprint_server.core.artwork.images import IMAGE_CACHE, ImageCache
 from fingerprint_server.recognition.app import create_app
 from fingerprint_server.recognition.history import APPLICATION_ID, History
 

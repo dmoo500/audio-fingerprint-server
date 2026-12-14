@@ -10,12 +10,12 @@ from aiohttp_client import AsyncClient
 from pydantic import SecretStr
 from test_server import READ, settings
 
-from fingerprint_server.api_state import STORE
-from fingerprint_server.app import create_app
-from fingerprint_server.database import create_store
-from fingerprint_server.database.application_keys import ApplicationKeys, initialize, validate
-from fingerprint_server.database.sqlite import Store
-from fingerprint_server.worker import Worker
+from fingerprint_server.core.api_state import STORE
+from fingerprint_server.core.app import create_app
+from fingerprint_server.core.database import create_store
+from fingerprint_server.core.database.application_keys import ApplicationKeys, initialize, validate
+from fingerprint_server.core.database.sqlite import Store
+from fingerprint_server.core.worker import Worker
 
 
 def test_registry_initialization_issue_and_revocation(tmp_path: Path) -> None:

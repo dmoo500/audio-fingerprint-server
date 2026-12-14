@@ -11,10 +11,10 @@ from pydantic import ValidationError
 from test_metadata_gate import document, use_legacy_landmark_layout
 from test_musicbrainz_validation import online_settings
 
-import fingerprint_server.database.sqlite as storage
-from fingerprint_server.database.codes import SubmissionState
-from fingerprint_server.database.sqlite import Store
-from fingerprint_server.database.sqlite.migrations import DB_SCHEMA_VERSION
+import fingerprint_server.core.database.sqlite as storage
+from fingerprint_server.core.database.codes import SubmissionState
+from fingerprint_server.core.database.sqlite import Store
+from fingerprint_server.core.database.sqlite.migrations import DB_SCHEMA_VERSION
 
 
 def fill_pending(store: Store, count: int = 6) -> None:

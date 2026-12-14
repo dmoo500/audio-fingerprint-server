@@ -98,7 +98,7 @@ GROUP BY state, state_raw, reason
 ORDER BY entries DESC;
 ```
 
-Known reasons appear as compact codes in this query. Their mapping is defined in [`database/codes.py`](../../fingerprint_server/database/codes.py); lookup completion logs contain the readable reasons.
+Known reasons appear as compact codes in this query. Their mapping is defined in [`database/codes.py`](../../fingerprint_server/core/database/codes.py); lookup completion logs contain the readable reasons.
 
 Deploy the updated worker, API and recognition service and update the gateway's read-authenticated `/api/v1/dejavu/artwork/*` route. Multiple API replicas share the queue; only the owned ingestion worker calls MusicBrainz or Cover Art Archive. Back up the fingerprint database before activation. Older artwork workers reject version 4; roll back with the pre-upgrade backup rather than manually downgrading the version marker. A server older than this extension may reject the additional SQLite table during schema validation.
 
@@ -122,7 +122,7 @@ For a source checkout, install Node.js 24 and Corepack, then build the Vue 3 and
 
 ```bash
 corepack enable
-cd recognition-frontend
+cd frontend/recognition
 pnpm install --frozen-lockfile
 pnpm build
 cd ..
@@ -131,11 +131,11 @@ cd ..
 After loading the private environment:
 
 ```bash
-uv run python -m fingerprint_server.aiohttp_runner fingerprint_server.recognition \
+uv run python -m fingerprint_server.shared.aiohttp.runner fingerprint_server.recognition \
   --host 127.0.0.1 --port 8100
 ```
 
-Open `http://127.0.0.1:8100`. Remote microphone access requires HTTPS. Opening the root page through another hostname redirects to `FP_WEB_PUBLIC_URL` before microphone capture, so aliases such as `localhost` cannot cause a later Origin-check failure. Behind a TLS-terminating proxy, preserve the public Host and configure trusted forwarded scheme handling as described below. The build produces the static assets included in the Python package. Run `pnpm dev` in `recognition-frontend` to rebuild them when source files change; the Python service still serves the website. Run `pnpm test` there for the Vue tests. Rebuild before creating a Python distribution. Docker builds the frontend automatically and does not require Node.js in the runtime image.
+Open `http://127.0.0.1:8100`. Remote microphone access requires HTTPS. Opening the root page through another hostname redirects to `FP_WEB_PUBLIC_URL` before microphone capture, so aliases such as `localhost` cannot cause a later Origin-check failure. Behind a TLS-terminating proxy, preserve the public Host and configure trusted forwarded scheme handling as described below. The build produces the static assets included in the Python package. Run `pnpm dev` in `frontend/recognition` to rebuild them when source files change; the Python service still serves the website. Run `pnpm test` there for the Vue tests. Rebuild before creating a Python distribution. Docker builds the frontend automatically and does not require Node.js in the runtime image.
 
 ## Gateway deployment
 

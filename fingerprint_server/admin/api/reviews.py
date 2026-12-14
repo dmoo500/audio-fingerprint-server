@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 
 from fingerprint_server.admin.api.dependencies import data_for
 from fingerprint_server.admin.api.request import parse_model, query_int
-from fingerprint_server.async_utils import run_sync
+from fingerprint_server.shared.async_utils import run_sync
 
 
 class ReviewSelection(BaseModel):

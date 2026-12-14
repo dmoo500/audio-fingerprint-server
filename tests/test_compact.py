@@ -11,12 +11,12 @@ from audio_fingerprint.codec import ENCODING_ID, decode_document, encode_documen
 from test_metadata_gate import document, use_legacy_landmark_layout
 from test_server import UPLOAD, canonical
 
-import fingerprint_server.api as api_module
-from fingerprint_server.aiohttp_support import HTTPError
-from fingerprint_server.api import parse_submission
-from fingerprint_server.database.codes import SubmissionState
-from fingerprint_server.database.sqlite import Store
-from fingerprint_server.schemas import decode_submission
+import fingerprint_server.core.api as api_module
+from fingerprint_server.core.api import parse_submission
+from fingerprint_server.core.database.codes import SubmissionState
+from fingerprint_server.core.database.sqlite import Store
+from fingerprint_server.core.schemas import decode_submission
+from fingerprint_server.shared.aiohttp.support import HTTPError
 
 client = test_server.client
 

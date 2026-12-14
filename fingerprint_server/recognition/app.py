@@ -9,14 +9,14 @@ from pathlib import Path
 import httpx
 from aiohttp import web
 
-from fingerprint_server.aiohttp_support import error_responses
-from fingerprint_server.artwork_images import image_cache_context
-from fingerprint_server.async_utils import run_sync
+from fingerprint_server.core.artwork.images import image_cache_context
 from fingerprint_server.recognition.api import Admission as Admission
 from fingerprint_server.recognition.api import create_routes
 from fingerprint_server.recognition.history import HISTORY_KEY, History
 from fingerprint_server.recognition.settings import SETTINGS_KEY, RecognitionSettings
 from fingerprint_server.recognition.upstream import CLIENT_KEY, open_client
+from fingerprint_server.shared.aiohttp.support import error_responses
+from fingerprint_server.shared.async_utils import run_sync
 
 LOGGER = logging.getLogger(__name__)
 STATIC = Path(__file__).with_name("static")
@@ -38,7 +38,7 @@ def create_app(
         for asset_path in ("index.html", "assets/app.js", "assets/index.css"):
             if not (FRONTEND / asset_path).is_file():
                 raise RuntimeError(
-                    "Recognition frontend assets are missing. Build recognition-frontend "
+                    "Recognition frontend assets are missing. Build frontend/recognition "
                     "with pnpm before starting the service."
                 )
         settings = configuration or RecognitionSettings()  # type: ignore[call-arg]

@@ -1,4 +1,4 @@
-"""TheAudioDB candidate searches remain subject to MusicBrainz verification."""
+"""Independent TheAudioDB checks and bounded client searches."""
 
 import gzip
 import json
@@ -20,12 +20,10 @@ from test_musicbrainz_validation import (
     run_until_idle,
 )
 
-import fingerprint_server.audiodb as audiodb_module
-from fingerprint_server.audiodb import AudioDBClient, AudioDBUnavailable
-from fingerprint_server.discogs import build_index
-from fingerprint_server.musicbrainz import MusicBrainzService, RecordingReviewRequired
-from fingerprint_server.musicbrainz.errors import VerificationPending
-from fingerprint_server.worker import Worker
+import fingerprint_server.core.audiodb.client as audiodb_module
+from fingerprint_server.core.audiodb import AudioDBChecker, AudioDBClient, AudioDBUnavailable
+from fingerprint_server.core.discogs import build_index
+from fingerprint_server.core.worker import Worker
 
 
 def track(**overrides):
@@ -64,30 +62,17 @@ def musicbrainz_reply(request):
     return httpx.Response(200, json=candidate())
 
 
-async def test_candidate_requires_detail_and_album_confirmation_and_is_cached(
-    tmp_path, monkeypatch
-):
-    requests = []
+async def test_independent_candidate_is_cached_without_adopting_mbid(tmp_path):
     session = session_for({"track": [track()]})
     store = online_store(tmp_path)
-
-    def reply(request):
-        requests.append(request)
-        return musicbrainz_reply(request)
-
-    async with httpx.AsyncClient(transport=httpx.MockTransport(reply)) as client:
-        audiodb = AudioDBClient(store, SecretStr("123"), session)
-        service = MusicBrainzService(store, online_settings(tmp_path), client, audiodb)
-        monkeypatch.setattr(service, "_wait_until", AsyncMock())
-        service.batch_recordings[MBID] = {"id": MBID}
-        metadata = {**METADATA, "album": "Album"}
-        first = await service.verify(metadata)
-        second = await service.verify(metadata)
-    assert first["recording_mbid"] == MBID
-    assert second == first
+    checker = AudioDBChecker(AudioDBClient(store, SecretStr("123"), session))
+    metadata = {**METADATA, "album": "Album", "recording_mbid": MBID}
+    first = await checker.check(metadata)
+    second = await checker.check(metadata)
+    assert first is True
+    assert second is True
     assert session.get.call_count == 1
-    assert sum(request.url.path.endswith(f"/recording/{MBID}") for request in requests) == 1
-    assert metadata == {**METADATA, "album": "Album"}
+    assert metadata["recording_mbid"] == MBID
 
 
 @pytest.mark.parametrize(
@@ -97,104 +82,19 @@ async def test_candidate_requires_detail_and_album_confirmation_and_is_cached(
         [track(strTrack="Title (Live)")],
         [track(intDuration="14001")],
         [track(strISRC="USAAA2600002")],
-        [track(strMusicBrainzID=None)],
         [track(), track(strMusicBrainzID=OTHER)],
     ],
 )
-async def test_unmatched_or_ambiguous_candidates_stay_pending(tmp_path, monkeypatch, tracks):
-    requests = []
+async def test_unmatched_or_ambiguous_candidates_stay_pending(tmp_path, tracks):
     session = session_for({"track": tracks})
-    store = online_store(tmp_path)
-
-    def reply(request):
-        requests.append(request)
-        return musicbrainz_reply(request)
-
-    async with httpx.AsyncClient(transport=httpx.MockTransport(reply)) as client:
-        service = MusicBrainzService(
-            store,
-            online_settings(tmp_path),
-            client,
-            AudioDBClient(store, SecretStr("123"), session),
-        )
-        monkeypatch.setattr(service, "_wait_until", AsyncMock())
-        with pytest.raises(VerificationPending):
-            await service.verify({**METADATA, "album": "Album"})
-    assert not any(request.url.path.endswith(f"/recording/{MBID}") for request in requests)
+    checker = AudioDBChecker(AudioDBClient(online_store(tmp_path), SecretStr("123"), session))
+    assert not await checker.check({**METADATA, "album": "Album"})
 
 
-@pytest.mark.parametrize(
-    "fields",
-    [
-        {"title": "Another title"},
-        {"length": 14001},
-        {"artist-credit": [{"name": "Other artist"}]},
-        {"releases": []},
-    ],
-)
-async def test_musicbrainz_must_confirm_track_and_album(tmp_path, monkeypatch, fields):
-    session = session_for({"track": [track()]})
-
-    def reply(request):
-        if request.url.path.endswith(f"/recording/{MBID}"):
-            return httpx.Response(200, json=candidate(**fields))
-        return musicbrainz_reply(request)
-
-    store = online_store(tmp_path)
-    async with httpx.AsyncClient(transport=httpx.MockTransport(reply)) as client:
-        service = MusicBrainzService(
-            store,
-            online_settings(tmp_path),
-            client,
-            AudioDBClient(store, SecretStr("123"), session),
-        )
-        monkeypatch.setattr(service, "_wait_until", AsyncMock())
-        with pytest.raises(VerificationPending):
-            await service.verify({**METADATA, "album": "Album"})
-
-
-async def test_musicbrainz_review_is_not_bypassed(tmp_path, monkeypatch):
-    session = session_for({"track": [track()]})
-
-    def reply(request):
-        if "/isrc/" in request.url.path:
-            return httpx.Response(404)
-        return httpx.Response(
-            200, json={"count": 2, "offset": 0, "recordings": [candidate(), candidate(OTHER)]}
-        )
-
-    store = online_store(tmp_path)
-    async with httpx.AsyncClient(transport=httpx.MockTransport(reply)) as client:
-        service = MusicBrainzService(
-            store,
-            online_settings(tmp_path),
-            client,
-            AudioDBClient(store, SecretStr("123"), session),
-        )
-        monkeypatch.setattr(service, "_wait_until", AsyncMock())
-        with pytest.raises(RecordingReviewRequired):
-            await service.verify(METADATA)
-    session.get.assert_not_called()
-
-
-async def test_musicbrainz_outage_does_not_trigger_audiodb(tmp_path, monkeypatch):
-    session = session_for({"track": [track()]})
-    store = online_store(tmp_path)
-    async with httpx.AsyncClient(
-        transport=httpx.MockTransport(lambda _: httpx.Response(503))
-    ) as client:
-        service = MusicBrainzService(
-            store,
-            online_settings(tmp_path),
-            client,
-            AudioDBClient(store, SecretStr("123"), session),
-        )
-        monkeypatch.setattr(service, "_wait_until", AsyncMock())
-        from fingerprint_server.musicbrainz import MusicBrainzUnavailable
-
-        with pytest.raises(MusicBrainzUnavailable):
-            await service.verify({**METADATA, "album": "Album"})
-    session.get.assert_not_called()
+async def test_candidate_does_not_need_a_musicbrainz_id(tmp_path):
+    session = session_for({"track": [track(strMusicBrainzID=None)]})
+    checker = AudioDBChecker(AudioDBClient(online_store(tmp_path), SecretStr("123"), session))
+    assert await checker.check({**METADATA, "album": "Album"})
 
 
 @pytest.mark.parametrize(
@@ -298,7 +198,7 @@ async def test_invalid_cached_response_is_refreshed(tmp_path, invalid_cache, cap
     assert "Invalid TheAudioDB cache entry; refreshing" in caplog.text
 
 
-async def test_worker_publishes_only_after_musicbrainz_confirmation(tmp_path, monkeypatch):
+async def test_worker_publishes_after_independent_audiodb_confirmation(tmp_path, monkeypatch):
     store = online_store(tmp_path)
     payload = document()
     payload["metadata"] = {**METADATA, "album": "Album"}
@@ -314,14 +214,14 @@ async def test_worker_publishes_only_after_musicbrainz_confirmation(tmp_path, mo
     assert row["state"] == "processed"
     with store.connect() as db:
         reference = db.execute("SELECT metadata FROM reference_tracks").fetchone()
-    assert json.loads(reference["metadata"])["recording_mbid"] == MBID
+    assert "recording_mbid" not in json.loads(reference["metadata"])
 
 
 @pytest.mark.parametrize("discogs_match", [True, False])
 async def test_worker_discogs_precedes_audiodb_without_disabling_it(
     tmp_path, monkeypatch, discogs_match
 ):
-    """A Discogs miss retains TheAudioDB's MusicBrainz-confirmed recovery."""
+    """A Discogs miss can be followed by independent TheAudioDB verification."""
     title = "Title" if discogs_match else "Different"
     dump = tmp_path / "releases.xml.gz"
     index = tmp_path / "discogs.sqlite"
@@ -425,15 +325,14 @@ async def test_worker_does_not_log_api_key_from_connection_errors(tmp_path, monk
     assert key not in caplog.text
 
 
-def test_optional_key_requires_musicbrainz_and_is_not_represented(tmp_path):
+def test_optional_key_enables_verification_and_is_not_represented(tmp_path):
     from test_server import settings
 
     invalid_key = "private-invalid-key"
     with pytest.raises(ValidationError, match="TheAudioDB v1 API key must be numeric") as error:
         settings(tmp_path, theaudiodb_api_key=invalid_key)
     assert invalid_key not in str(error.value)
-    with pytest.raises(ValidationError, match="require MusicBrainz"):
-        settings(tmp_path, theaudiodb_api_key=SecretStr("123"))
+    assert settings(tmp_path, theaudiodb_api_key=SecretStr("123")).metadata_verification_enabled
     configuration = settings(
         tmp_path,
         musicbrainz_enabled=True,

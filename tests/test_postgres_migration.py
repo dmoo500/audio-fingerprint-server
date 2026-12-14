@@ -14,9 +14,9 @@ from pathlib import Path
 import pytest
 from test_metadata_gate import document
 
-from fingerprint_server.database.codes import SubmissionState
-from fingerprint_server.database.postgres.schema import SQLITE_SCHEMA_VERSION
-from fingerprint_server.database.sqlite import Store
+from fingerprint_server.core.database.codes import SubmissionState
+from fingerprint_server.core.database.postgres.schema import SQLITE_SCHEMA_VERSION
+from fingerprint_server.core.database.sqlite import Store
 
 
 @pytest.fixture

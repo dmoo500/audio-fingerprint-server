@@ -10,14 +10,14 @@ import logging
 import psycopg
 from migrate_postgres_to_sqlite import offline_snapshot, validate_postgres
 
-from fingerprint_server.database.postgres.postings import (
+from fingerprint_server.core.database.postgres.postings import (
     CREATE,
     LEGACY_POSTINGS_VERSION,
     POSTINGS_VERSION,
     PREVIOUS_POSTINGS_VERSION,
     VIEW,
 )
-from fingerprint_server.database.postgres.schema import FORMAT_VERSION
+from fingerprint_server.core.database.postgres.schema import FORMAT_VERSION
 
 LOGGER = logging.getLogger(__name__)
 

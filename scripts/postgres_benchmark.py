@@ -19,7 +19,7 @@ from urllib.parse import quote
 import psycopg
 from psycopg import sql
 
-from fingerprint_server.schemas import decode_submission
+from fingerprint_server.core.schemas import decode_submission
 
 TABLES = {
     "submissions": """id text PRIMARY KEY, document text NOT NULL, state text NOT NULL,

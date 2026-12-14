@@ -8,10 +8,10 @@ import pytest
 
 from fingerprint_server.admin.live import AdminLive
 from fingerprint_server.admin.sqlite_data import SQLiteAdminData
-from fingerprint_server.database.notifications import socket_name
-from fingerprint_server.database.recognition_metrics import record_attempt, record_outcome
-from fingerprint_server.database.sqlite import Store
-from fingerprint_server.settings import Settings
+from fingerprint_server.core.database.notifications import socket_name
+from fingerprint_server.core.database.recognition_metrics import record_attempt, record_outcome
+from fingerprint_server.core.database.sqlite import Store
+from fingerprint_server.core.settings import Settings
 
 
 async def test_sqlite_socket_signals_commits_but_not_rollbacks() -> None:

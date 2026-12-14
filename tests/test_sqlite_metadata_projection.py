@@ -7,9 +7,12 @@ from pathlib import Path
 import pytest
 from test_metadata_gate import use_legacy_landmark_layout
 
-from fingerprint_server.database.codes import SubmissionState
-from fingerprint_server.database.sqlite import Store
-from fingerprint_server.database.sqlite.migrations import DB_SCHEMA_VERSION, initialize_database
+from fingerprint_server.core.database.codes import SubmissionState
+from fingerprint_server.core.database.sqlite import Store
+from fingerprint_server.core.database.sqlite.migrations import (
+    DB_SCHEMA_VERSION,
+    initialize_database,
+)
 
 
 def test_upgrade_projection_tracks_inserts_updates_and_deletes(tmp_path: Path) -> None:

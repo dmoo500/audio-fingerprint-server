@@ -6,8 +6,8 @@ from pathlib import Path
 
 from audio_fingerprint import SAMPLE_RATE
 
-from fingerprint_server.database.codes import SubmissionState
-from fingerprint_server.database.sqlite import Store
+from fingerprint_server.core.database.codes import SubmissionState
+from fingerprint_server.core.database.sqlite import Store
 
 
 def test_statistics_streams_large_documents(tmp_path: Path) -> None:

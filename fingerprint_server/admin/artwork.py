@@ -2,9 +2,9 @@
 
 import time
 
-from fingerprint_server.database import Storage
-from fingerprint_server.database.codes import ArtworkState, decode_artwork_state
-from fingerprint_server.database.sqlite import Store
+from fingerprint_server.core.database import Storage
+from fingerprint_server.core.database.codes import ArtworkState, decode_artwork_state
+from fingerprint_server.core.database.sqlite import Store
 
 
 def artwork_statistics(store: Storage) -> dict[str, int] | None:

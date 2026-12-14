@@ -21,8 +21,8 @@ from psycopg import sql
 
 from fingerprint_server.admin.data import AdminData
 from fingerprint_server.admin.sqlite_data import SQLiteAdminData
-from fingerprint_server.async_utils import run_sync
-from fingerprint_server.database.notifications import postgres_channel, socket_name
+from fingerprint_server.core.database.notifications import postgres_channel, socket_name
+from fingerprint_server.shared.async_utils import run_sync
 
 LOGGER = logging.getLogger(__name__)
 UPDATE_INTERVAL = 5.0

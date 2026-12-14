@@ -11,9 +11,9 @@ from unittest.mock import Mock
 import pytest
 from test_server import settings
 
-import fingerprint_server.database.postgres as postgres
-from fingerprint_server.database.codes import SubmissionState
-from fingerprint_server.database.sqlite import Store
+import fingerprint_server.core.database.postgres as postgres
+from fingerprint_server.core.database.codes import SubmissionState
+from fingerprint_server.core.database.sqlite import Store
 
 
 def test_queue_modules_can_be_imported_first() -> None:
@@ -21,8 +21,8 @@ def test_queue_modules_can_be_imported_first() -> None:
         [
             sys.executable,
             "-c",
-            "import fingerprint_server.database.postgres.queue, "
-            "fingerprint_server.database.sqlite.queue",
+            "import fingerprint_server.core.database.postgres.queue, "
+            "fingerprint_server.core.database.sqlite.queue",
         ],
         check=True,
     )

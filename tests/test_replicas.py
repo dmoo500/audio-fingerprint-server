@@ -14,10 +14,10 @@ from test_postgres_store import postgres as postgres
 from test_postgres_store import store as store
 from test_server import READ, settings
 
-from fingerprint_server.api_state import WORKER_TASK
-from fingerprint_server.app import create_app
-from fingerprint_server.async_utils import run_sync
-from fingerprint_server.runtime import runtime
+from fingerprint_server.core.api_state import WORKER_TASK
+from fingerprint_server.core.app import create_app
+from fingerprint_server.core.runtime import runtime
+from fingerprint_server.shared.async_utils import run_sync
 
 
 @pytest.mark.parametrize(
@@ -52,7 +52,7 @@ def test_shared_rate_limit_serializes_competing_instances(store) -> None:
 
 
 def test_shared_slots_release_on_exception(store, configuration) -> None:
-    from fingerprint_server.database.postgres import PostgresStore
+    from fingerprint_server.core.database.postgres import PostgresStore
 
     other = PostgresStore(configuration)
     with store.recognition_slot() as first, other.recognition_slot() as second:
@@ -82,7 +82,7 @@ def test_lost_slot_connection_never_returns_success(store) -> None:
 
 
 async def test_two_apis_share_rate_budget_and_recognition_slots(configuration) -> None:
-    from fingerprint_server.database.postgres import PostgresStore
+    from fingerprint_server.core.database.postgres import PostgresStore
 
     replica = configuration.model_copy(update={"service_role": "api", "api_replicas_enabled": True})
     first, second = create_app(replica), create_app(replica)
@@ -121,7 +121,7 @@ async def test_two_apis_share_rate_budget_and_recognition_slots(configuration) -
 
 
 async def test_multiple_api_owners_exclude_non_replica_process(store, configuration) -> None:
-    from fingerprint_server.database.postgres import PostgresStore
+    from fingerprint_server.core.database.postgres import PostgresStore
 
     replica = PostgresStore(
         configuration.model_copy(update={"api_replicas_enabled": True, "service_role": "api"})

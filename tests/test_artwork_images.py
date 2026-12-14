@@ -6,8 +6,8 @@ from pathlib import Path
 import httpx
 import pytest
 
-from fingerprint_server import artwork_images
-from fingerprint_server.artwork_images import ImageCache
+from fingerprint_server.core.artwork import images as artwork_images
+from fingerprint_server.core.artwork.images import ImageCache
 
 URL = "https://archive.org/download/example/front.jpg"
 IMAGE = b"\xff\xd8\xff" + b"example"

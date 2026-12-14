@@ -5,5 +5,5 @@ Requires=docker.service
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/docker exec music-assistant-fingerprint-server-fingerprints-1 python -m fingerprint_server.discogs_update --baseline YYYYMMDD:SHA256
+ExecStart=/usr/bin/docker exec music-assistant-fingerprint-server-fingerprints-1 python -m fingerprint_server.core.discogs.update --baseline YYYYMMDD:SHA256
 TimeoutStartSec=infinity

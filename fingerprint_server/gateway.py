@@ -12,7 +12,7 @@ from typing import Any
 import httpx
 from pydantic import ValidationError
 
-from fingerprint_server.settings import Settings
+from fingerprint_server.core.settings import Settings
 
 ROLES = ("read", "upload", "both")
 

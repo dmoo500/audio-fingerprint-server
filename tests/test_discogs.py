@@ -20,9 +20,11 @@ from test_musicbrainz_validation import (
     run_until_idle,
 )
 
-from fingerprint_server.database.sqlite.migrations import DB_SCHEMA_VERSION
-from fingerprint_server.discogs import DiscogsUnavailable, build_index, matches, verify_metadata
-from fingerprint_server.musicbrainz import (
+from fingerprint_server.core.database.logic import RetainedMetadataConflict
+from fingerprint_server.core.database.sqlite.migrations import DB_SCHEMA_VERSION
+from fingerprint_server.core.discogs import DiscogsChecker, DiscogsUnavailable, build_index, matches
+from fingerprint_server.core.metadata.verification import check_metadata
+from fingerprint_server.core.musicbrainz import (
     MetadataRecordingUnconfirmed,
     MetadataSearchIncompleteRecordings,
     MusicBrainzService,
@@ -30,8 +32,9 @@ from fingerprint_server.musicbrainz import (
     RecordingReviewRequired,
     VerificationPending,
 )
-from fingerprint_server.settings import Settings
-from fingerprint_server.worker import Worker
+from fingerprint_server.core.musicbrainz.checker import MusicBrainzChecker
+from fingerprint_server.core.settings import Settings
+from fingerprint_server.core.worker import Worker
 
 RELEASES = """\
 <releases>
@@ -48,15 +51,14 @@ RELEASES = """\
 """
 
 
-def test_discogs_settings_require_musicbrainz(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A configured fallback cannot run without MusicBrainz verification."""
+def test_discogs_settings_are_independent(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A configured index enables verification without MusicBrainz."""
     monkeypatch.setenv("FP_UPLOAD_KEY", "u" * 24)
     monkeypatch.setenv("FP_READ_KEY", "r" * 24)
     monkeypatch.setenv("FP_DISCOGS_INDEX", "")
     assert Settings().discogs_index is None
     monkeypatch.setenv("FP_DISCOGS_INDEX", "/data/discogs.sqlite")
-    with pytest.raises(ValueError, match="requires MusicBrainz verification"):
-        Settings()
+    assert Settings().metadata_verification_enabled
     monkeypatch.setenv("FP_MUSICBRAINZ_ENABLED", "true")
     monkeypatch.setenv("FP_MUSICBRAINZ_CONTACT", "test@example.org")
     assert Settings().discogs_index == Path("/data/discogs.sqlite")
@@ -194,8 +196,8 @@ def test_discogs_publication_cannot_assign_unverified_mbid(tmp_path: Path) -> No
         assert db.execute("SELECT count(*) FROM reference_tracks").fetchone()[0] == 0
 
 
-def test_discogs_republication_clears_retained_recording_key(tmp_path: Path) -> None:
-    """A withheld reference cannot retain an unconfirmed recording key."""
+def test_discogs_republication_preserves_retained_recording_key(tmp_path: Path) -> None:
+    """A withheld reference is not rewritten to publish an unconfirmed identity."""
     store = online_store(tmp_path)
     metadata = {**document()["metadata"], "recording_mbid": MBID}
     store.submit("original", json.dumps(document()), 10)
@@ -204,13 +206,14 @@ def test_discogs_republication_clears_retained_recording_key(tmp_path: Path) -> 
         db.execute("UPDATE reference_tracks SET publication_ready=0")
     store.submit("candidate", json.dumps(document()), 10)
     del metadata["recording_mbid"]
-    store.finish(
-        "candidate", "reference", metadata, [], verified=True, allow_missing_identifier=True
-    )
+    with pytest.raises(RetainedMetadataConflict):
+        store.finish(
+            "candidate", "reference", metadata, [], verified=True, allow_missing_identifier=True
+        )
     with store.connect() as db:
         row = db.execute("SELECT metadata,recording_key FROM reference_tracks").fetchone()
-    assert "recording_mbid" not in json.loads(row["metadata"])
-    assert row["recording_key"] is None
+    assert json.loads(row["metadata"])["recording_mbid"] == MBID
+    assert row["recording_key"] == MBID.replace("-", "")
 
 
 @pytest.mark.parametrize("matched", [True, False])
@@ -245,6 +248,7 @@ async def test_worker_discogs_fallback_after_musicbrainz_not_found(
         "artists": ["Artist"],
         "album": album,
         "duration": 12.0,
+        "isrc": ISRC,
     }
     if supplied_mbid:
         payload["metadata"]["recording_mbid"] = MBID
@@ -252,7 +256,7 @@ async def test_worker_discogs_fallback_after_musicbrainz_not_found(
     configuration = online_settings(tmp_path).model_copy(update={"discogs_index": index})
 
     def reply(request: httpx.Request) -> httpx.Response:
-        if "/recording/" in request.url.path:
+        if "/recording/" in request.url.path or "/isrc/" in request.url.path:
             return httpx.Response(404)
         return httpx.Response(200, json={"count": 0, "offset": 0, "recordings": []})
 
@@ -291,6 +295,7 @@ async def test_worker_defers_when_discogs_index_is_unavailable(
         "album": "Album",
         "duration": 12.0,
         "recording_mbid": MBID,
+        "isrc": ISRC,
     }
     store.submit("candidate", json.dumps(payload), 10)
     configuration = online_settings(tmp_path).model_copy(
@@ -308,10 +313,10 @@ async def test_worker_defers_when_discogs_index_is_unavailable(
         assert db.execute("SELECT pending_rechecks FROM submissions").fetchone()[0] == 0
 
 
-async def test_discogs_does_not_override_an_ambiguous_musicbrainz_result(
+async def test_unavailable_discogs_defers_an_ambiguous_musicbrainz_result(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Unresolved or incomplete MusicBrainz results do not trigger the fallback."""
+    """An unavailable Discogs fallback defers an ambiguous MusicBrainz result."""
     store = online_store(tmp_path)
     payload = document()
     payload["metadata"] = {
@@ -320,6 +325,7 @@ async def test_discogs_does_not_override_an_ambiguous_musicbrainz_result(
         "album": "Album",
         "duration": 12.0,
         "recording_mbid": MBID,
+        "isrc": ISRC,
     }
     store.submit("candidate", json.dumps(payload), 10)
     configuration = online_settings(tmp_path).model_copy(
@@ -335,7 +341,7 @@ async def test_discogs_does_not_override_an_ambiguous_musicbrainz_result(
         )
         row = await run_until_idle(worker, store, "candidate")
     assert row["state"] == "pending_metadata"
-    assert row["error"] == "MusicBrainz result ambiguous"
+    assert row["error"] == "Discogs index unavailable"
 
 
 @pytest.mark.parametrize("existing_review", [False, True])
@@ -365,6 +371,7 @@ async def test_discogs_checks_recordings_requiring_review(
         "artists": ["Artist"],
         "album": "Album",
         "duration": 12.0,
+        "isrc": ISRC,
     }
     store.submit("candidate", json.dumps(payload), 10)
     candidates = [{"id": MBID}, {"id": "00000000-0000-4000-8000-000000000002"}]
@@ -418,10 +425,23 @@ async def test_discogs_does_not_override_a_selected_review(
 ) -> None:
     """A manually selected recording cannot be replaced by a Discogs-only result."""
     async with httpx.AsyncClient() as client:
-        service = MusicBrainzService(online_store(tmp_path), online_settings(tmp_path), client)
-        monkeypatch.setattr(service, "verify", AsyncMock(side_effect=error))
+        store = online_store(tmp_path)
+        config = online_settings(tmp_path).model_copy(
+            update={"discogs_index": tmp_path / "missing.sqlite"}
+        )
+        worker = Worker(store, config, client)
+        worker.musicbrainz.batch_submissions.add("selected")
+        verify = AsyncMock(side_effect=error)
+        monkeypatch.setattr(worker.musicbrainz, "verify", verify)
+        checkers = await worker.metadata_verification._create_checkers(
+            config, {"id": "selected"}, None, MBID
+        )
         with pytest.raises(type(error)):
-            await verify_metadata(service, tmp_path / "missing.sqlite", {}, MBID)
+            await check_metadata(
+                checkers,
+                {"title": "Title", "artists": ["Artist"], "album": "Album", "duration": 12},
+            )
+        assert verify.await_args.kwargs["selected_mbid"] == MBID
 
 
 async def test_review_discogs_index_failure_does_not_publish(
@@ -435,7 +455,10 @@ async def test_review_discogs_index_failure_does_not_publish(
         )
         metadata = {"title": "Title", "artists": ["Artist"], "album": "Album", "duration": 12}
         with pytest.raises(DiscogsUnavailable):
-            await verify_metadata(service, tmp_path / "missing.sqlite", metadata, None)
+            await check_metadata(
+                [MusicBrainzChecker(service, []), DiscogsChecker(tmp_path / "missing.sqlite")],
+                metadata,
+            )
 
 
 async def test_discogs_fallback_after_musicbrainz_returns_multiple_recordings(
@@ -460,10 +483,13 @@ async def test_discogs_fallback_after_musicbrainz_returns_multiple_recordings(
         "artists": ["Artist"],
         "album": "Album",
         "duration": 12,
+        "isrc": ISRC,
     }
     store.submit("candidate", json.dumps(payload), 10)
 
     def reply(request: httpx.Request) -> httpx.Response:
+        if "/isrc/" in request.url.path:
+            return httpx.Response(404)
         assert "query" in request.url.params
         candidates = [
             {**recording(identifier), "length": 12000, "isrcs": []} for identifier in (MBID, OTHER)
@@ -493,11 +519,15 @@ async def test_discogs_does_not_override_musicbrainz_cooldown(
         service = MusicBrainzService(online_store(tmp_path), online_settings(tmp_path), client)
         monkeypatch.setattr(service, "_wait_until", AsyncMock())
         with pytest.raises(MusicBrainzUnavailable) as error:
-            await verify_metadata(
-                service,
-                tmp_path / "missing.sqlite",
-                {"recording_mbid": MBID},
-                None,
+            await check_metadata(
+                [MusicBrainzChecker(service, []), DiscogsChecker(tmp_path / "missing.sqlite")],
+                {
+                    "title": "Title",
+                    "artists": ["Artist"],
+                    "album": "Album",
+                    "duration": 12,
+                    "recording_mbid": MBID,
+                },
             )
     assert error.value.status == status
 
@@ -529,6 +559,7 @@ async def test_discogs_fallback_for_incomplete_musicbrainz_recording(
         "artists": ["Artist"],
         "album": "Album",
         "duration": 12.0,
+        "isrc": ISRC,
     }
     store.submit("candidate", json.dumps(payload), 10)
     configuration = online_settings(tmp_path).model_copy(
@@ -540,7 +571,13 @@ async def test_discogs_fallback_for_incomplete_musicbrainz_recording(
         "recordings": [{"id": MBID, "title": "Title", "artist-credit": [{"name": "Artist"}]}],
     }
     async with httpx.AsyncClient(
-        transport=httpx.MockTransport(lambda _request: httpx.Response(200, json=response))
+        transport=httpx.MockTransport(
+            lambda request: (
+                httpx.Response(404)
+                if "/isrc/" in request.url.path
+                else httpx.Response(200, json=response)
+            )
+        )
     ) as client:
         worker = Worker(store, configuration, client)
         monkeypatch.setattr(worker.musicbrainz, "_wait_until", AsyncMock())
@@ -635,10 +672,10 @@ async def test_discogs_fallback_for_unconfirmed_musicbrainz_recording(
         )
 
 
-async def test_discogs_does_not_override_confirmed_identifier_conflict(
+async def test_discogs_can_confirm_metadata_after_identifier_conflict(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Discogs cannot resolve a definite MusicBrainz identifier conflict."""
+    """A MusicBrainz identifier conflict does not block Discogs metadata confirmation."""
     dump = tmp_path / "releases.xml.gz"
     index = tmp_path / "discogs.sqlite"
     dump.write_bytes(
@@ -674,14 +711,15 @@ async def test_discogs_does_not_override_confirmed_identifier_conflict(
         worker = Worker(store, configuration, client)
         monkeypatch.setattr(worker.musicbrainz, "_wait_until", AsyncMock())
         row = await run_until_idle(worker, store, "candidate")
-    assert row["state"] == "pending_metadata"
-    assert row["error"] == "MusicBrainz recording and ISRC conflict"
+    assert row["state"] == "processed"
     with store.connect() as db:
-        assert db.execute("SELECT count(*) FROM reference_tracks").fetchone()[0] == 0
+        reference = db.execute("SELECT metadata,recording_key FROM reference_tracks").fetchone()
+    assert "recording_mbid" not in json.loads(reference["metadata"])
+    assert reference["recording_key"] is None
 
 
-async def test_discogs_does_not_override_release_identifier_conflict(tmp_path: Path) -> None:
-    """A search result's conflicting release identifier is not bypassed."""
+async def test_discogs_can_confirm_after_release_identifier_conflict(tmp_path: Path) -> None:
+    """A release identifier conflict only rejects the MusicBrainz result."""
     dump = tmp_path / "releases.xml.gz"
     index = tmp_path / "discogs.sqlite"
     dump.write_bytes(
@@ -712,6 +750,7 @@ async def test_discogs_does_not_override_release_identifier_conflict(tmp_path: P
     }
     async with httpx.AsyncClient(transport=httpx.MockTransport(reply)) as client:
         service = MusicBrainzService(online_store(tmp_path), online_settings(tmp_path), client)
-        with pytest.raises(VerificationPending) as error:
-            await verify_metadata(service, index, metadata, None)
-    assert not isinstance(error.value, MetadataRecordingUnconfirmed)
+        checker = await check_metadata(
+            [MusicBrainzChecker(service, []), DiscogsChecker(index)], metadata
+        )
+    assert checker.name == "Discogs"

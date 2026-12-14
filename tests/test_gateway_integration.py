@@ -19,8 +19,8 @@ from audio_fingerprint import FORMAT_ID, SAMPLE_RATE, fingerprint
 from pydantic import SecretStr
 from test_server import audio, canonical, document
 
+from fingerprint_server.core.settings import Settings
 from fingerprint_server.gateway import configure, provision
-from fingerprint_server.settings import Settings
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("FP_RUN_GATEWAY_TESTS") != "1",

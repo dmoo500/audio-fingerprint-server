@@ -30,7 +30,7 @@ def samples(monkeypatch):
         "validate_application_keys",
         lambda db: None,
     )
-    monkeypatch.setattr("fingerprint_server.database.postgres.PostgresStore.connect", connect)
+    monkeypatch.setattr("fingerprint_server.core.database.postgres.PostgresStore.connect", connect)
     overview = {
         "submissions": {"processed": 1, "pending_metadata": 2},
         "references": {"published": 1, "stored": 2},

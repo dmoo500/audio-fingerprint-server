@@ -6,8 +6,8 @@ from pathlib import Path
 from aiohttp_client import AsyncClient
 from test_server import READ, UPLOAD, canonical, document, settings
 
-from fingerprint_server.app import create_app
-from fingerprint_server.openapi import (
+from fingerprint_server.core.app import create_app
+from fingerprint_server.core.openapi import (
     Capabilities,
     Error,
     Health,
@@ -42,6 +42,9 @@ def test_wire_body_and_response_variants() -> None:
     upload = operations["/api/v1/dejavu/submissions"]["post"]
     assert {"200", "202", "409", "422", "503"} <= upload["responses"].keys()
     assert len(upload["requestBody"]["content"]["application/json"]["schema"]["oneOf"]) == 2
+    metadata = schema["components"]["schemas"]["UploadMetadata"]
+    assert "isrc" in metadata["required"]
+    assert metadata["properties"]["isrc"]["type"] == "string"
     pcm = operations["/api/v1/dejavu/recognize"]["post"]
     assert pcm["requestBody"]["content"]["application/octet-stream"]["schema"] == {
         "type": "string",

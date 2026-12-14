@@ -142,7 +142,7 @@ The SSE stream rechecks session validity on each update and at least every ten s
 
 ## Local activation
 
-Install `.[admin]` for native use, or add `compose.admin.yaml` **after** the existing gateway/PostgreSQL Compose files. The optional image build installs the admin extra and builds the frontend; ordinary API/worker images do not need the admin extra. For a native source checkout, use Node.js 24 and run `pnpm install --frozen-lockfile` and `pnpm build` in `admin-frontend` before starting the admin or packaging a Python distribution.
+Install `.[admin]` for native use, or add `compose.admin.yaml` **after** the existing gateway/PostgreSQL Compose files. The optional image build installs the admin extra and builds the frontend; ordinary API/worker images do not need the admin extra. For a native source checkout, use Node.js 24 and run `pnpm install --frozen-lockfile` and `pnpm build` in `frontend/admin` before starting the admin or packaging a Python distribution.
 
 For SQLite, append `compose.sqlite-admin.yaml` after `compose.admin.yaml` and mount the same database directory into both services. When also using `compose.local-gateway.yaml`, append `compose.local-sqlite-admin.yaml` to share its bind mount and user. Other bind mounts require an equivalent admin mount. Set `FP_SQLITE_DATABASE` if the database filename differs from the default `/data/fingerprints.db`. The database and its directory must be writable by both processes, including the WAL/SHM files. Run exactly one SQLite API process, which also runs the worker. `FP_WORKER_HEALTH_URL` must point to its private `/health` endpoint; an unreachable or unhealthy worker is shown as unavailable.
 

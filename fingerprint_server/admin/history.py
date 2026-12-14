@@ -3,7 +3,7 @@
 from datetime import UTC, datetime
 from typing import Any
 
-from fingerprint_server.database.metrics import HOUR
+from fingerprint_server.core.database.metrics import HOUR
 
 RECORDINGS = (("recordings", "Searchable recordings", "#2f9e44"),)
 QUEUE = (

@@ -9,10 +9,10 @@ from aiohttp import web
 from aiohttp.typedefs import Handler
 from pydantic import BaseModel, Field, ValidationError
 
-from fingerprint_server.aiohttp_support import HTTPError, bounded_body
-from fingerprint_server.async_utils import run_sync
 from fingerprint_server.recognition.history import COOKIE, HISTORY_KEY, SESSION_SECONDS, History
 from fingerprint_server.recognition.settings import SETTINGS_KEY
+from fingerprint_server.shared.aiohttp.support import HTTPError, bounded_body
+from fingerprint_server.shared.async_utils import run_sync
 
 
 class Credentials(BaseModel):

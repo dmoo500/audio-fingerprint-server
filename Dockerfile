@@ -1,20 +1,20 @@
 FROM node:24-slim AS recognition-frontend
-WORKDIR /frontend
+WORKDIR /frontend/recognition
 RUN corepack enable
-COPY music-assistant-fingerprint-server/recognition-frontend/package.json music-assistant-fingerprint-server/recognition-frontend/pnpm-lock.yaml ./
+COPY music-assistant-fingerprint-server/frontend/recognition/package.json music-assistant-fingerprint-server/frontend/recognition/pnpm-lock.yaml ./
 RUN pnpm install --frozen-lockfile
-COPY music-assistant-fingerprint-server/recognition-frontend ./
-COPY music-assistant-fingerprint-server/frontend-shared /frontend-shared
+COPY music-assistant-fingerprint-server/frontend/recognition ./
+COPY music-assistant-fingerprint-server/frontend/shared /frontend/shared
 COPY music-assistant-fingerprint-server/fingerprint_server/recognition/static/recording.js /fingerprint_server/recognition/static/recording.js
 RUN pnpm build
 
 FROM node:24-slim AS admin-frontend
-WORKDIR /frontend
+WORKDIR /frontend/admin
 RUN corepack enable
-COPY music-assistant-fingerprint-server/admin-frontend/package.json music-assistant-fingerprint-server/admin-frontend/pnpm-lock.yaml ./
+COPY music-assistant-fingerprint-server/frontend/admin/package.json music-assistant-fingerprint-server/frontend/admin/pnpm-lock.yaml ./
 RUN pnpm install --frozen-lockfile
-COPY music-assistant-fingerprint-server/admin-frontend ./
-COPY music-assistant-fingerprint-server/frontend-shared /frontend-shared
+COPY music-assistant-fingerprint-server/frontend/admin ./
+COPY music-assistant-fingerprint-server/frontend/shared /frontend/shared
 RUN pnpm build
 
 FROM python:3.14-slim
@@ -35,4 +35,4 @@ RUN install -d -o fingerprint -g 10001 -m 2770 /artwork-cache \
 USER fingerprint
 ENV FP_DATABASE=/data/fingerprints.db
 EXPOSE 8097
-CMD ["python", "-m", "fingerprint_server.aiohttp_runner", "fingerprint_server.app", "--host", "0.0.0.0", "--port", "8097"]
+CMD ["python", "-m", "fingerprint_server.shared.aiohttp.runner", "fingerprint_server.core.app", "--host", "0.0.0.0", "--port", "8097"]

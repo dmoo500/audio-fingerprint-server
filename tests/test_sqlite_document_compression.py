@@ -19,13 +19,13 @@ from audio_fingerprint.codec import encode_document
 from test_metadata_gate import use_schema_fifteen_reverse_layout, use_schema_sixteen_posting_layout
 from test_server import settings
 
-from fingerprint_server.database.codes import SubmissionState
-from fingerprint_server.database.sqlite import QueueFullError, Store
-from fingerprint_server.database.sqlite import documents as document_storage
-from fingerprint_server.database.sqlite.documents import restore_document
-from fingerprint_server.database.sqlite.migrations import DB_SCHEMA_VERSION
-from fingerprint_server.schemas import acoustic_reference_id, decode_submission
-from fingerprint_server.worker import Worker
+from fingerprint_server.core.database.codes import SubmissionState
+from fingerprint_server.core.database.sqlite import QueueFullError, Store
+from fingerprint_server.core.database.sqlite import documents as document_storage
+from fingerprint_server.core.database.sqlite.documents import restore_document
+from fingerprint_server.core.database.sqlite.migrations import DB_SCHEMA_VERSION
+from fingerprint_server.core.schemas import acoustic_reference_id, decode_submission
+from fingerprint_server.core.worker import Worker
 
 MBID = "e9c2a2a3-4f4b-4b6a-9c31-3a8b2f3c7f10"
 

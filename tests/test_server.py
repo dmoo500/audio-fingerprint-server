@@ -18,12 +18,12 @@ from aiohttp_client import AsyncClient
 from audio_fingerprint import FORMAT_ID, HOP_SIZE, SAMPLE_RATE, fingerprint, plan_windows
 from pydantic import SecretStr, ValidationError
 
-from fingerprint_server.api_state import STORE, WORKER
-from fingerprint_server.app import MAX_DOCUMENT_BYTES, create_app
-from fingerprint_server.async_utils import run_sync
-from fingerprint_server.database.sqlite import QueueFullError, Store
-from fingerprint_server.settings import Settings
-from fingerprint_server.worker import Worker
+from fingerprint_server.core.api_state import STORE, WORKER
+from fingerprint_server.core.app import MAX_DOCUMENT_BYTES, create_app
+from fingerprint_server.core.database.sqlite import QueueFullError, Store
+from fingerprint_server.core.settings import Settings
+from fingerprint_server.core.worker import Worker
+from fingerprint_server.shared.async_utils import run_sync
 
 UPLOAD = "test-upload-key-with-at-least-24-characters"
 READ = "test-recognition-key-with-at-least-24-characters"
@@ -423,7 +423,7 @@ async def test_musicbrainz_missing_or_multiple_results_never_fabricate_recording
         transport=httpx.MockTransport(lambda _request: httpx.Response(status, json=response))
     ) as connection:
         worker = Worker(store, settings(tmp_path), connection)
-        from fingerprint_server.musicbrainz import EnrichmentError
+        from fingerprint_server.core.musicbrainz import EnrichmentError
 
         if status == 404:
             with pytest.raises(EnrichmentError, match="not found"):

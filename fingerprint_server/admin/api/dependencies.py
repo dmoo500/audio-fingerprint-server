@@ -3,7 +3,7 @@
 from aiohttp import web
 
 from fingerprint_server.admin.state import AUTH_KEY, DATA_KEY, Data
-from fingerprint_server.aiohttp_support import HTTPError
+from fingerprint_server.shared.aiohttp.support import HTTPError
 
 
 def data_for(request: web.Request) -> Data:

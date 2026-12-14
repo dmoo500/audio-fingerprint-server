@@ -4,7 +4,7 @@ import argparse
 import logging
 from pathlib import Path
 
-from fingerprint_server.discogs import build_index
+from fingerprint_server.core.discogs import build_index
 
 
 def main() -> None:

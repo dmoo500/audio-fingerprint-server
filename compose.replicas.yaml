@@ -48,7 +48,7 @@ services:
       FP_SERVICE_ROLE: worker
       FP_THEAUDIODB_API_KEY: ${FP_THEAUDIODB_API_KEY:-}
       FP_DISCOGS_INDEX: ${FP_DISCOGS_INDEX:-}
-    command: ["python", "-m", "fingerprint_server.worker_runtime"]
+    command: ["python", "-m", "fingerprint_server.core.worker.runtime"]
   postgres:
     image: postgres:17
     environment:

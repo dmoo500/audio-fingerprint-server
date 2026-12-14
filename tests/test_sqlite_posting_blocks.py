@@ -12,12 +12,12 @@ import pytest
 from test_metadata_gate import metadata, use_schema_sixteen_posting_layout
 from test_server import settings
 
-from fingerprint_server.database.sqlite import Store, posting_blocks
-from fingerprint_server.database.sqlite.landmarks import (
+from fingerprint_server.core.database.sqlite import Store, posting_blocks
+from fingerprint_server.core.database.sqlite.landmarks import (
     delete_reference_landmarks,
     insert_landmarks,
 )
-from fingerprint_server.database.sqlite.posting_blocks import (
+from fingerprint_server.core.database.sqlite.posting_blocks import (
     BLOCK_SIZE,
     PostingBlockError,
     decode_block,
@@ -27,8 +27,8 @@ from fingerprint_server.database.sqlite.posting_blocks import (
     read_blocks,
     write_blocks,
 )
-from fingerprint_server.database.sqlite.reverse_index import ReverseIndexError
-from fingerprint_server.worker import Worker
+from fingerprint_server.core.database.sqlite.reverse_index import ReverseIndexError
+from fingerprint_server.core.worker import Worker
 
 
 @pytest.mark.parametrize("count", [1, BLOCK_SIZE - 1, BLOCK_SIZE, BLOCK_SIZE + 1])
@@ -272,7 +272,7 @@ def test_compaction_survives_process_exit(tmp_path: Path, after_commit: bool) ->
 import os
 import sys
 from pathlib import Path
-from fingerprint_server.database.sqlite import Store, posting_blocks
+from fingerprint_server.core.database.sqlite import Store, posting_blocks
 
 if sys.argv[2] == "before":
     original = posting_blocks.write_blocks

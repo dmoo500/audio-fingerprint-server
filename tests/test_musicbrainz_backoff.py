@@ -13,11 +13,11 @@ import pytest
 from test_metadata_gate import document
 from test_musicbrainz_validation import MBID, api, online_settings, online_store
 
-import fingerprint_server.database.sqlite as store_module
-import fingerprint_server.http_utils as http_utils
-import fingerprint_server.musicbrainz.client as worker_module
-from fingerprint_server.musicbrainz import MusicBrainzUnavailable
-from fingerprint_server.worker import Worker
+import fingerprint_server.core.database.sqlite as store_module
+import fingerprint_server.core.musicbrainz.client as worker_module
+import fingerprint_server.shared.http_utils as http_utils
+from fingerprint_server.core.musicbrainz import MusicBrainzUnavailable
+from fingerprint_server.core.worker import Worker
 
 
 class Clock:
@@ -316,11 +316,13 @@ async def test_repeated_outages_retry_exhausted_submission_until_success(
             assert await asyncio.wait_for(waiting.get(), 5) == 120
             assert store.get_submission("first")["attempts"] == 2
             resume.put_nowait(None)
+            assert await asyncio.wait_for(waiting.get(), 5) == pytest.approx(1.1)
+            resume.put_nowait(None)
             async with asyncio.timeout(5):
                 while store.get_submission("first")["state"] != "processed":
                     await asyncio.sleep(0.01)
             assert store.get_submission("first")["attempts"] == 3
-            assert calls == [100, 220, 340]
+            assert calls == pytest.approx([100, 220, 340, 341.1])
         finally:
             task.cancel()
             with pytest.raises(asyncio.CancelledError):

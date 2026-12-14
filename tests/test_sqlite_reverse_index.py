@@ -9,14 +9,14 @@ from unittest.mock import patch
 import pytest
 from test_metadata_gate import metadata, use_schema_fifteen_reverse_layout
 
-from fingerprint_server.database.sqlite import Store
-from fingerprint_server.database.sqlite.landmarks import (
+from fingerprint_server.core.database.sqlite import Store
+from fingerprint_server.core.database.sqlite.landmarks import (
     delete_reference_landmarks,
     insert_landmarks,
     migrate_reference_blocks,
 )
-from fingerprint_server.database.sqlite.migrations import DB_SCHEMA_VERSION
-from fingerprint_server.database.sqlite.reverse_index import (
+from fingerprint_server.core.database.sqlite.migrations import DB_SCHEMA_VERSION
+from fingerprint_server.core.database.sqlite.reverse_index import (
     BLOCK_SIZE,
     DIGEST_BYTES,
     ReverseIndexError,
@@ -99,7 +99,7 @@ def test_damaged_block_is_rejected(damage: str) -> None:
 
 @pytest.mark.parametrize("body", [b"\x80\x00", b"\x00", b"\xff" * 9 + b"\x01", b"\x81"])
 def test_non_canonical_values_are_rejected_even_with_valid_checksum(body: bytes) -> None:
-    from fingerprint_server.database.sqlite.reverse_index import _digest
+    from fingerprint_server.core.database.sqlite.reverse_index import _digest
 
     raw = b"\x01" + body
     with pytest.raises(ReverseIndexError):
@@ -318,7 +318,7 @@ def test_schema_fifteen_upgrade_failure_rolls_back(tmp_path: Path) -> None:
 
     with (
         patch(
-            "fingerprint_server.database.sqlite.migrations.migrate_reference_blocks",
+            "fingerprint_server.core.database.sqlite.migrations.migrate_reference_blocks",
             side_effect=interrupt,
         ),
         pytest.raises(RuntimeError, match="interrupted block migration"),

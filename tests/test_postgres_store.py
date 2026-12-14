@@ -29,24 +29,25 @@ from test_reference_housekeeping import publish_pair
 from test_server import READ, UPLOAD, audio, canonical, recognize, settings, submit
 from test_server import document as acoustic_document
 
-from fingerprint_server.api_state import OWNERSHIP_TASK, STORE, WORKER_TASK
-from fingerprint_server.app import create_app
-from fingerprint_server.database import create_store
-from fingerprint_server.database.codes import SubmissionState
-from fingerprint_server.database.sqlite import QueryTooBroadError, QueueFullError, Store
-from fingerprint_server.reference_housekeeping import ReferenceHousekeeping
-from fingerprint_server.runtime import runtime
-from fingerprint_server.schemas import acoustic_reference_id, decode_submission
+from fingerprint_server.core.api_state import OWNERSHIP_TASK, STORE, WORKER_TASK
+from fingerprint_server.core.app import create_app
+from fingerprint_server.core.database import create_store
+from fingerprint_server.core.database.codes import SubmissionState
+from fingerprint_server.core.database.logic import RetainedMetadataConflict
+from fingerprint_server.core.database.sqlite import QueryTooBroadError, QueueFullError, Store
+from fingerprint_server.core.runtime import runtime
+from fingerprint_server.core.schemas import acoustic_reference_id, decode_submission
+from fingerprint_server.core.worker.housekeeping import ReferenceHousekeeping
 
 
 def test_expired_musicbrainz_cache_cleanup(store, monkeypatch) -> None:
-    import fingerprint_server.database.postgres as storage
+    import fingerprint_server.core.database.postgres as storage
 
     assert_expired_musicbrainz_cleanup(store, storage, monkeypatch)
 
 
 def test_artwork_additive_migration_and_queue(store) -> None:
-    from fingerprint_server.artwork import ArtworkStore
+    from fingerprint_server.core.artwork import ArtworkStore
 
     queue = ArtworkStore(store)
     queue.initialize()
@@ -69,13 +70,13 @@ def test_artwork_additive_migration_and_queue(store) -> None:
 def test_legacy_postgres_artwork_state_is_preserved(
     configuration, postgres, legacy_state: str
 ) -> None:
-    from fingerprint_server.artwork import ArtworkStore
-    from fingerprint_server.database.codes import (
+    from fingerprint_server.core.artwork import ArtworkStore
+    from fingerprint_server.core.database.codes import (
         ARTWORK_REASONS,
         ArtworkState,
         decode_artwork_state,
     )
-    from fingerprint_server.database.postgres import PostgresStore
+    from fingerprint_server.core.database.postgres import PostgresStore
 
     store = PostgresStore(configuration)
     store.initialize()
@@ -106,7 +107,7 @@ def configuration(tmp_path: Path, postgres: object):
 
 @pytest.fixture(params=[1, 2])
 def store(configuration, request, monkeypatch):
-    from fingerprint_server.database.postgres import PostgresStore
+    from fingerprint_server.core.database.postgres import PostgresStore
 
     result = PostgresStore(configuration)
     result.initialize()
@@ -127,8 +128,8 @@ def test_postgres_hourly_sampling(store) -> None:
 
 
 def test_postgres_upgrade_preserves_metadata_verification(store) -> None:
-    from fingerprint_server.database.postgres import FORMAT_VERSION
-    from fingerprint_server.database.postgres.postings import POSTINGS_VERSION
+    from fingerprint_server.core.database.postgres import FORMAT_VERSION
+    from fingerprint_server.core.database.postgres.postings import POSTINGS_VERSION
 
     payload = document()
     store.submit("existing", json.dumps(payload), 10)
@@ -191,7 +192,7 @@ def test_postgres_discogs_publication_requires_no_unverified_mbid(store) -> None
         assert (row["publication_ready"], row["recording_key"]) == (True, None)
 
 
-def test_postgres_discogs_republication_clears_retained_recording_key(store) -> None:
+def test_postgres_discogs_republication_preserves_retained_recording_key(store) -> None:
     payload = document()
     metadata = {**payload["metadata"], "recording_mbid": MBID}
     store.submit("original", json.dumps(payload), 10)
@@ -200,13 +201,14 @@ def test_postgres_discogs_republication_clears_retained_recording_key(store) -> 
         db.execute("UPDATE reference_tracks SET publication_ready=0")
     store.submit("candidate", json.dumps(payload), 10)
     del metadata["recording_mbid"]
-    store.finish(
-        "candidate", "reference", metadata, [], verified=True, allow_missing_identifier=True
-    )
+    with pytest.raises(RetainedMetadataConflict):
+        store.finish(
+            "candidate", "reference", metadata, [], verified=True, allow_missing_identifier=True
+        )
     with store.connect() as db:
         row = db.execute("SELECT metadata,recording_key FROM reference_tracks").fetchone()
-    assert "recording_mbid" not in json.loads(row["metadata"])
-    assert row["recording_key"] is None
+    assert json.loads(row["metadata"])["recording_mbid"] == MBID
+    assert row["recording_key"] == MBID.replace("-", "")
 
 
 def test_postgres_shifted_subset_cleanup(store) -> None:
@@ -229,9 +231,9 @@ async def test_committed_notifications_include_recognition_and_exclude_rollbacks
 
     from fingerprint_server.admin.data import AdminData
     from fingerprint_server.admin.live import AdminLive
-    from fingerprint_server.database.notifications import postgres_channel
-    from fingerprint_server.database.postgres import PostgresStore
-    from fingerprint_server.database.recognition_metrics import record_attempt
+    from fingerprint_server.core.database.notifications import postgres_channel
+    from fingerprint_server.core.database.postgres import PostgresStore
+    from fingerprint_server.core.database.recognition_metrics import record_attempt
 
     store = PostgresStore(configuration)
     await asyncio.to_thread(store.initialize)
@@ -294,7 +296,7 @@ def test_shared_hash_publication_and_reference_removal(store) -> None:
         assert db.execute("SELECT count(*) AS count FROM landmarks").fetchone()["count"] == 12
     for index in range(4):
         assert store.get_submission(f"shared-{index}")["state"] == "processed"
-    from fingerprint_server.database.postgres.postings import POSTINGS_VERSION, delete
+    from fingerprint_server.core.database.postgres.postings import POSTINGS_VERSION, delete
 
     with store.connect(write=True) as db:
         reference = db.execute(
@@ -316,8 +318,8 @@ def test_legacy_postgres_submission_codes_preserve_unknowns(
     configuration, postgres, monkeypatch, layout: int
 ) -> None:
     from fingerprint_server.admin.data import AdminData
-    from fingerprint_server.database.postgres import PostgresStore
-    from fingerprint_server.database.postgres.migrations import PostgresMigrationMixin
+    from fingerprint_server.core.database.postgres import PostgresStore
+    from fingerprint_server.core.database.postgres.migrations import PostgresMigrationMixin
 
     store = PostgresStore(configuration)
     store.initialize()
@@ -414,10 +416,10 @@ class NoPostgres(importlib.abc.MetaPathFinder):
             raise ModuleNotFoundError("Optional driver unavailable", name="psycopg")
 
 sys.meta_path.insert(0, NoPostgres())
-from fingerprint_server.app import create_app
-from fingerprint_server.settings import Settings
-from fingerprint_server.database import create_store
-from fingerprint_server.database.sqlite import Store
+from fingerprint_server.core.app import create_app
+from fingerprint_server.core.settings import Settings
+from fingerprint_server.core.database import create_store
+from fingerprint_server.core.database.sqlite import Store
 settings = Settings(upload_key="test-upload-key-at-least-24-characters",
                     read_key="test-reading-key-at-least-24-characters")
 assert isinstance(create_store(settings), Store)
@@ -447,7 +449,7 @@ def test_standalone_worker_command(store, configuration) -> None:
         FP_READ_KEY=READ,
     )
     process = subprocess.Popen(
-        [sys.executable, "-m", "fingerprint_server.worker_runtime"],
+        [sys.executable, "-m", "fingerprint_server.core.worker.runtime"],
         env=env,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
@@ -666,7 +668,7 @@ def test_discogs_recheck_generation_is_idempotent(store) -> None:
 
 
 def test_worker_ownership_recovery_and_fencing(store, configuration) -> None:
-    from fingerprint_server.database.postgres import PostgresStore
+    from fingerprint_server.core.database.postgres import PostgresStore
 
     other = PostgresStore(configuration)
     store.submit("first", json.dumps(document()), 10)
@@ -693,7 +695,7 @@ def test_worker_ownership_recovery_and_fencing(store, configuration) -> None:
 def test_imported_schema_runtime_preserves_data(
     source: Path, postgres: object, migration: dict, tmp_path: Path
 ) -> None:
-    from fingerprint_server.database.postgres import PostgresStore
+    from fingerprint_server.core.database.postgres import PostgresStore
 
     schema = f"import_{uuid4().hex}"
     with sqlite3.connect(source) as sqlite:

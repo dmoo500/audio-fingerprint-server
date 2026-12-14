@@ -2,7 +2,7 @@
 
 from pydantic import Field, HttpUrl, SecretStr, model_validator
 
-from fingerprint_server.settings import Settings
+from fingerprint_server.core.settings import Settings
 
 
 class AdminSettings(Settings):

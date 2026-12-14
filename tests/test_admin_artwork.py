@@ -8,10 +8,10 @@ from test_postgres_migration import postgres as postgres
 from test_server import settings
 
 from fingerprint_server.admin.artwork import artwork_statistics
-from fingerprint_server.artwork import ArtworkStore
-from fingerprint_server.database.codes import ArtworkState, encode_artwork_state
-from fingerprint_server.database.metrics import capture_hour
-from fingerprint_server.database.sqlite import Store
+from fingerprint_server.core.artwork import ArtworkStore
+from fingerprint_server.core.database.codes import ArtworkState, encode_artwork_state
+from fingerprint_server.core.database.metrics import capture_hour
+from fingerprint_server.core.database.sqlite import Store
 
 
 def test_artwork_metrics_exclude_unpublished_ineligible_and_expired_results(tmp_path: Path) -> None:
@@ -69,7 +69,7 @@ def test_artwork_metrics_exclude_unpublished_ineligible_and_expired_results(tmp_
 
 
 def test_postgres_artwork_metrics(tmp_path: Path, postgres: object) -> None:
-    from fingerprint_server.database.postgres import PostgresStore
+    from fingerprint_server.core.database.postgres import PostgresStore
 
     config = settings(tmp_path, database_backend="postgres", postgres_schema="artwork_metrics")
     store = PostgresStore(config)

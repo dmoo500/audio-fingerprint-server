@@ -18,12 +18,12 @@ from test_postgres_migration import postgres as postgres
 from test_postgres_migration import source as source
 from test_sqlite_document_compression import submission
 
-from fingerprint_server.artwork import ArtworkStore
-from fingerprint_server.database.application_keys import ApplicationKeys, initialize
-from fingerprint_server.database.codes import ARTWORK_REASONS, ArtworkState, SubmissionState
-from fingerprint_server.database.sqlite import Store
-from fingerprint_server.database.sqlite.migrations import DB_SCHEMA_VERSION
-from fingerprint_server.database.sqlite.reverse_index import iter_reference_pairs
+from fingerprint_server.core.artwork import ArtworkStore
+from fingerprint_server.core.database.application_keys import ApplicationKeys, initialize
+from fingerprint_server.core.database.codes import ARTWORK_REASONS, ArtworkState, SubmissionState
+from fingerprint_server.core.database.sqlite import Store
+from fingerprint_server.core.database.sqlite.migrations import DB_SCHEMA_VERSION
+from fingerprint_server.core.database.sqlite.reverse_index import iter_reference_pairs
 
 
 @pytest.fixture
@@ -265,8 +265,8 @@ def test_roundtrip_preserves_all_fields_and_new_changes(
 def test_legacy_artwork_cache_roundtrip_and_postgres_upgrade(
     source: Path, postgres, migration: dict, reverse: dict, tmp_path: Path
 ) -> None:
-    from fingerprint_server.database.postgres import PostgresStore
-    from fingerprint_server.settings import Settings
+    from fingerprint_server.core.database.postgres import PostgresStore
+    from fingerprint_server.core.settings import Settings
 
     with sqlite3.connect(source) as db:
         db.execute(

@@ -33,10 +33,10 @@ from migrate_sqlite_to_postgres import create_snapshot, migrate
 from postgres_benchmark import docker, samples
 from psycopg import sql
 
-from fingerprint_server.database.postgres import PostgresStore
-from fingerprint_server.database.sqlite import QueryTooBroadError, Store
-from fingerprint_server.schemas import acoustic_reference_id, decode_submission
-from fingerprint_server.settings import Settings
+from fingerprint_server.core.database.postgres import PostgresStore
+from fingerprint_server.core.database.sqlite import QueryTooBroadError, Store
+from fingerprint_server.core.schemas import acoustic_reference_id, decode_submission
+from fingerprint_server.core.settings import Settings
 
 LOGGER = logging.getLogger(__name__)
 SCHEMA = "runtime_trial"
@@ -264,14 +264,14 @@ def exercise_processes(env: dict[str, str], directory: Path, queries: list) -> d
     api_command = [
         sys.executable,
         "-m",
-        "fingerprint_server.aiohttp_runner",
-        "fingerprint_server.app",
+        "fingerprint_server.shared.aiohttp.runner",
+        "fingerprint_server.core.app",
         "--host",
         "127.0.0.1",
         "--port",
         str(port),
     ]
-    worker_command = [sys.executable, "-m", "fingerprint_server.worker_runtime"]
+    worker_command = [sys.executable, "-m", "fingerprint_server.core.worker.runtime"]
     with process(api_command, api_env, directory / "api.log") as api:
         with httpx.Client(
             base_url=f"http://127.0.0.1:{port}", trust_env=False, timeout=30

@@ -4,6 +4,8 @@
 
 ## API
 
+New submissions to `POST /api/v1/dejavu/submissions` must include a valid ISRC in `metadata.isrc`; requests without one are rejected with HTTP 422 before storage. For metadata verification, the submission must also contain the title, complete artist credits, album and duration. A Recording MBID is optional and is checked by MusicBrainz when supplied. Checkers do not replace the submitted metadata with source data.
+
 ### Release hints on uploads
 
 Upload capabilities advertise which optional `metadata` hints a receiver accepts. Omit a hint when its capability is absent.
@@ -54,7 +56,7 @@ Upload-authenticated capabilities continue to advertise `recognition_landmarks_v
 
 The canonical [OpenAPI 3.1 specification](../openapi.json) describes the APISIX deployment, including concrete responses, both submission encodings, raw PCM bodies and the two required authentication headers. Use it with an OpenAPI 3.1-capable client generator (such as OpenAPI Generator); pin the specification to a release or commit when generating your client. Acoustic coverage and canonical hashing constraints still require client-side implementation; generated models alone cannot enforce the entire fingerprint contract. Statistics now add a compatible logical-recording count alongside the existing acoustic-reference count; the endpoint remains `/api/v1`.
 
-Generate or refresh the gateway artifact from the repository root with `python -m fingerprint_server.openapi`. For a direct deployment, use `python -m fingerprint_server.openapi --legacy --output openapi-legacy.json` instead; legacy read/upload keys are not the gateway's personal keys. The exporter starts no workers, opens no database, contacts no services and requires no credentials. The committed artifact is checked against generation by `pytest -q tests/test_openapi.py` and the OpenAPI workflow. Regenerate it after API or schema-generation dependency updates.
+Generate or refresh the gateway artifact from the repository root with `python -m fingerprint_server.core.openapi`. For a direct deployment, use `python -m fingerprint_server.core.openapi --legacy --output openapi-legacy.json` instead; legacy read/upload keys are not the gateway's personal keys. The exporter starts no workers, opens no database, contacts no services and requires no credentials. The committed artifact is checked against generation by `pytest -q tests/test_openapi.py` and the OpenAPI workflow. Regenerate it after API or schema-generation dependency updates.
 
 FastAPI's backend `/openapi.json`, `/docs` and `/redoc` endpoints describe the running deployment's authentication. APISIX does not expose these endpoints, and this work does not change gateway routing or CORS. Gateway security is an AND requirement: `X-API-Key` and `X-Application-Key` belong to one security requirement object, not two alternative objects. Gateway errors may differ from backend error models; treat HTTP status and optional `Retry-After` independently of an error body's shape.
 

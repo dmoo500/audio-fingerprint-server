@@ -344,7 +344,6 @@
       },
       "CompactSubmission": {
         "additionalProperties": false,
-        "description": "The exact v1 document produced by the MA Dejavu analysis provider.",
         "properties": {
           "fingerprints": {
             "description": "Base64 sha1-80-offset-delta-v1 payload; decoded limits also apply.",
@@ -365,7 +364,7 @@
             "type": "string"
           },
           "metadata": {
-            "$ref": "#/components/schemas/SubmissionMetadata"
+            "$ref": "#/components/schemas/UploadMetadata"
           },
           "offset_unit": {
             "const": "fft_hops",
@@ -748,7 +747,6 @@
       },
       "Submission": {
         "additionalProperties": false,
-        "description": "The exact v1 document produced by the MA Dejavu analysis provider.",
         "properties": {
           "fingerprints": {
             "items": {
@@ -781,7 +779,7 @@
             "type": "string"
           },
           "metadata": {
-            "$ref": "#/components/schemas/SubmissionMetadata"
+            "$ref": "#/components/schemas/UploadMetadata"
           },
           "offset_unit": {
             "const": "fft_hops",
@@ -845,152 +843,6 @@
           "pending_metadata"
         ],
         "title": "SubmissionCounts",
-        "type": "object"
-      },
-      "SubmissionMetadata": {
-        "additionalProperties": false,
-        "description": "Metadata and optional evidence associated with an upload.",
-        "properties": {
-          "album": {
-            "anyOf": [
-              {
-                "maxLength": 500,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Album"
-          },
-          "album_barcode": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Album Barcode"
-          },
-          "artists": {
-            "items": {
-              "maxLength": 500,
-              "type": "string"
-            },
-            "maxItems": 30,
-            "title": "Artists",
-            "type": "array"
-          },
-          "disc_number": {
-            "anyOf": [
-              {
-                "maximum": 999,
-                "minimum": 1,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Disc Number"
-          },
-          "duration": {
-            "anyOf": [
-              {
-                "exclusiveMinimum": 0,
-                "maximum": 1800,
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Duration"
-          },
-          "isrc": {
-            "anyOf": [
-              {
-                "pattern": "^[A-Za-z]{2}[A-Za-z0-9]{3}[0-9]{7}$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Isrc"
-          },
-          "recording_mbid": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Recording Mbid"
-          },
-          "release_group_mbid": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Release Group Mbid"
-          },
-          "release_mbid": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Release Mbid"
-          },
-          "title": {
-            "anyOf": [
-              {
-                "maxLength": 500,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Title"
-          },
-          "track_number": {
-            "anyOf": [
-              {
-                "maximum": 9999,
-                "minimum": 1,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Track Number"
-          }
-        },
-        "title": "SubmissionMetadata",
         "type": "object"
       },
       "SubmissionReceipt": {
@@ -1068,6 +920,146 @@
           "reference_id"
         ],
         "title": "SubmissionStatus",
+        "type": "object"
+      },
+      "UploadMetadata": {
+        "additionalProperties": false,
+        "properties": {
+          "album": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Album"
+          },
+          "album_barcode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Album Barcode"
+          },
+          "artists": {
+            "items": {
+              "maxLength": 500,
+              "type": "string"
+            },
+            "maxItems": 30,
+            "title": "Artists",
+            "type": "array"
+          },
+          "disc_number": {
+            "anyOf": [
+              {
+                "maximum": 999,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Disc Number"
+          },
+          "duration": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0,
+                "maximum": 1800,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Duration"
+          },
+          "isrc": {
+            "pattern": "^[A-Za-z]{2}[A-Za-z0-9]{3}[0-9]{7}$",
+            "title": "Isrc",
+            "type": "string"
+          },
+          "recording_mbid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Recording Mbid"
+          },
+          "release_group_mbid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Release Group Mbid"
+          },
+          "release_mbid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Release Mbid"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Title"
+          },
+          "track_number": {
+            "anyOf": [
+              {
+                "maximum": 9999,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Track Number"
+          }
+        },
+        "required": [
+          "isrc"
+        ],
+        "title": "UploadMetadata",
         "type": "object"
       },
       "ValidationError": {
@@ -2042,7 +2034,7 @@
     },
     "/api/v1/dejavu/submissions": {
       "post": {
-        "description": "Requires upload access. Max 36,000,000 bytes uploaded AND decoded. v2: 1,000,000 landmarks, 30 minutes full coverage. v1: 2,000,000 bytes, 100,000 landmarks, 3 windows. 202 is not publication; 200 means an already processed duplicate.",
+        "description": "Requires upload access. Max 36,000,000 bytes uploaded AND decoded. v2: 1,000,000 landmarks, 30 minutes full coverage. v1: 2,000,000 bytes, 100,000 landmarks, 3 windows. A valid ISRC is required. 202 is not publication; 200 means an already processed duplicate.",
         "operationId": "submitFingerprints",
         "parameters": [
           {

@@ -10,12 +10,12 @@ from fingerprint_server.admin.api.dependencies import data_for
 from fingerprint_server.admin.api.request import parse_filters, query_dataset, query_int
 from fingerprint_server.admin.audit import ACTION
 from fingerprint_server.admin.errors import ActionFailed
-from fingerprint_server.aiohttp_support import HTTPError
-from fingerprint_server.artwork import ArtworkStore
-from fingerprint_server.artwork_images import IMAGE_CACHE
-from fingerprint_server.async_utils import run_sync
-from fingerprint_server.database import Storage
-from fingerprint_server.http_utils import trusted_image
+from fingerprint_server.core.artwork import ArtworkStore
+from fingerprint_server.core.artwork.images import IMAGE_CACHE
+from fingerprint_server.core.database import Storage
+from fingerprint_server.shared.aiohttp.support import HTTPError
+from fingerprint_server.shared.async_utils import run_sync
+from fingerprint_server.shared.http_utils import trusted_image
 
 
 class TableAction(BaseModel):

@@ -58,7 +58,7 @@ def test_lockfile_integrity_exclusion_does_not_hide_credentials(tmp_path: Path) 
     candidate = tmp_path / "pnpm-lock.yaml"
     checksum = next(
         line
-        for line in (root / "recognition-frontend" / "pnpm-lock.yaml").read_text().splitlines()
+        for line in (root / "frontend" / "recognition" / "pnpm-lock.yaml").read_text().splitlines()
         if "integrity: sha512-" in line
     )
     candidate.write_text(f"packages:\n  example:\n  {checksum}\n")

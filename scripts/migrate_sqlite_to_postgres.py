@@ -17,18 +17,18 @@ from urllib.parse import quote
 import psycopg
 from psycopg import sql
 
-from fingerprint_server.database.application_keys import REGISTRY_VERSION
-from fingerprint_server.database.codes import ARTWORK_REASONS, ArtworkState
-from fingerprint_server.database.postgres.schema import (
+from fingerprint_server.core.database.application_keys import REGISTRY_VERSION
+from fingerprint_server.core.database.codes import ARTWORK_REASONS, ArtworkState
+from fingerprint_server.core.database.postgres.schema import (
     EXTENSION_TABLES,
     SQLITE_SCHEMA_VERSION,
     TABLES,
     create_tables,
     finish_schema,
 )
-from fingerprint_server.database.sqlite.documents import restore_document
-from fingerprint_server.database.sqlite.migrations import _validate_schema
-from fingerprint_server.database.sqlite.posting_blocks import iter_all_landmarks
+from fingerprint_server.core.database.sqlite.documents import restore_document
+from fingerprint_server.core.database.sqlite.migrations import _validate_schema
+from fingerprint_server.core.database.sqlite.posting_blocks import iter_all_landmarks
 
 LOGGER = logging.getLogger(__name__)
 COPY_HEADER = b"PGCOPY\n\xff\r\n\x00" + struct.pack("!ii", 0, 0)

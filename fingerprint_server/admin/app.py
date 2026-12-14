@@ -40,10 +40,10 @@ from fingerprint_server.admin.state import (
     SESSION_KEY,
     SESSION_SECRET_KEY,
 )
-from fingerprint_server.aiohttp_support import error_responses
-from fingerprint_server.artwork_images import image_cache_context
-from fingerprint_server.async_utils import run_sync
-from fingerprint_server.database.application_keys import validate as validate_application_keys
+from fingerprint_server.core.artwork.images import image_cache_context
+from fingerprint_server.core.database.application_keys import validate as validate_application_keys
+from fingerprint_server.shared.aiohttp.support import error_responses
+from fingerprint_server.shared.async_utils import run_sync
 
 LOGGER = logging.getLogger(__name__)
 FRONTEND = Path(__file__).with_name("dist")
@@ -215,7 +215,7 @@ def create_admin(configuration: AdminSettings | None = None) -> web.Application:
     async def lifespan(application: web.Application) -> AsyncIterator[None]:
         for path in (FRONTEND / "index.html", *(FRONTEND / "assets" / name for name in ASSETS)):
             if not path.is_file():
-                raise RuntimeError("Admin frontend assets are missing. Build admin-frontend first.")
+                raise RuntimeError("Admin frontend assets are missing. Build frontend/admin first.")
         config = configuration or AdminSettings()  # type: ignore[call-arg]
         data = (
             SQLiteAdminData(config, str(config.worker_health_url))

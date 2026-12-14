@@ -14,14 +14,19 @@ from aiohttp_client import TestClient
 from test_recognition import HEADERS, PCM, matched, settings
 from test_server import settings as api_settings
 
-from fingerprint_server import artwork, artwork_store
-from fingerprint_server.artwork import ArtworkResolver, ArtworkStore, normalized
-from fingerprint_server.database.codes import ARTWORK_REASONS, ArtworkState, decode_artwork_state
-from fingerprint_server.database.sqlite import Store
-from fingerprint_server.http_utils import trusted_image
-from fingerprint_server.musicbrainz import MusicBrainzService
+from fingerprint_server.core import artwork
+from fingerprint_server.core.artwork import ArtworkResolver, ArtworkStore, normalized
+from fingerprint_server.core.artwork import store as artwork_store
+from fingerprint_server.core.database.codes import (
+    ARTWORK_REASONS,
+    ArtworkState,
+    decode_artwork_state,
+)
+from fingerprint_server.core.database.sqlite import Store
+from fingerprint_server.core.musicbrainz import MusicBrainzService
+from fingerprint_server.core.worker import Worker
 from fingerprint_server.recognition.app import create_app
-from fingerprint_server.worker import Worker
+from fingerprint_server.shared.http_utils import trusted_image
 
 REFERENCE = "b" * 64
 RECORDING = str(uuid4())

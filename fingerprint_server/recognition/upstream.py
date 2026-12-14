@@ -11,8 +11,8 @@ from typing import TYPE_CHECKING
 import httpx
 from aiohttp import web
 
-from fingerprint_server.aiohttp_support import HTTPError
-from fingerprint_server.http_utils import retry_after
+from fingerprint_server.shared.aiohttp.support import HTTPError
+from fingerprint_server.shared.http_utils import retry_after
 
 if TYPE_CHECKING:
     from fingerprint_server.recognition.settings import RecognitionSettings

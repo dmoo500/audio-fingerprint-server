@@ -11,13 +11,13 @@ from pydantic import SecretStr
 from test_postgres_migration import postgres as postgres
 from test_server import READ, settings
 
-from fingerprint_server.app import create_app
+from fingerprint_server.core.app import create_app
 
 psycopg = pytest.importorskip("psycopg")
 ApplicationKeys = importlib.import_module(
-    "fingerprint_server.database.application_keys"
+    "fingerprint_server.core.database.application_keys"
 ).ApplicationKeys
-PostgresStore = importlib.import_module("fingerprint_server.database.postgres").PostgresStore
+PostgresStore = importlib.import_module("fingerprint_server.core.database.postgres").PostgresStore
 
 LEGACY = "legacy-app-" + "c" * 32
 

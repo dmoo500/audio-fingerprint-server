@@ -8,9 +8,9 @@ from aiohttp_client import AsyncClient
 from audio_fingerprint import FORMAT_ID, HOP_SIZE, SAMPLE_RATE, fingerprint
 from test_server import READ, UPLOAD, audio, document, recognize, settings, submit
 
-from fingerprint_server.api_state import STORE
-from fingerprint_server.app import MAX_LANDMARK_QUERY_BYTES, create_app
-from fingerprint_server.database.sqlite import QueryTooBroadError
+from fingerprint_server.core.api_state import STORE
+from fingerprint_server.core.app import MAX_LANDMARK_QUERY_BYTES, create_app
+from fingerprint_server.core.database.sqlite import QueryTooBroadError
 
 PATH = "/api/v1/dejavu/recognize/landmarks"
 HEADERS = {"X-API-Key": READ, "Content-Type": "application/json"}

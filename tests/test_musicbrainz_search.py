@@ -19,16 +19,16 @@ from test_musicbrainz_validation import (
     run_until_idle,
 )
 
-from fingerprint_server.database.sqlite import Store
-from fingerprint_server.musicbrainz import (
+from fingerprint_server.core.database.sqlite import Store
+from fingerprint_server.core.musicbrainz import (
     EnrichmentError,
     MusicBrainzService,
     MusicBrainzUnavailable,
     RecordingReviewRequired,
     VerificationPending,
 )
-from fingerprint_server.schemas import AvailabilityItem, SubmissionMetadata
-from fingerprint_server.worker import Worker
+from fingerprint_server.core.schemas import AvailabilityItem, SubmissionMetadata
+from fingerprint_server.core.worker import Worker
 
 METADATA = {"title": "Title", "artists": ["Artist"], "duration": 12.0, "isrc": ISRC}
 RELEASE = "f2148a15-2589-4aa3-8db5-528950f44d20"
@@ -281,6 +281,8 @@ async def test_live_barcode_context_never_replaces_recording_checks(
 async def test_barcode_is_used_for_verification_but_not_published(tmp_path):
     def reply(request):
         query = request.url.params.get("query")
+        if "/isrc/" in request.url.path:
+            return httpx.Response(404)
         if request.url.path.endswith("/release"):
             return httpx.Response(
                 200,
@@ -303,6 +305,7 @@ async def test_barcode_is_used_for_verification_but_not_published(tmp_path):
         "artists": ["Artist"],
         "album": "Source album",
         "duration": 12.0,
+        "isrc": ISRC,
         "album_barcode": BARCODE,
         "disc_number": 1,
         "track_number": 20,
@@ -313,7 +316,7 @@ async def test_barcode_is_used_for_verification_but_not_published(tmp_path):
         row = await run_until_idle(worker, store, "barcode")
     assert row["state"] == "processed"
     published = store.reference_metadata(row["reference_id"])
-    assert published["recording_mbid"] == MBID
+    assert "recording_mbid" not in published
     assert "album_barcode" not in published
     assert "disc_number" not in published
     assert "track_number" not in published
@@ -927,12 +930,16 @@ async def test_worker_publishes_recovered_recording_without_changing_submission(
             store,
             "recover",
         )
-    assert row["state"] == "processed"
+    assert row["state"] == ("processed" if with_isrc else "pending_metadata")
     with store.connect() as db:
         assert (
             db.execute("SELECT document FROM submissions WHERE id='recover'").fetchone()["document"]
             == original
         )
         reference = db.execute("SELECT metadata,recording_key FROM reference_tracks").fetchone()
-    assert json.loads(reference["metadata"])["recording_mbid"] == MBID
-    assert reference["recording_key"] == MBID.replace("-", "")
+    if with_isrc:
+        assert json.loads(reference["metadata"]) == payload["metadata"]
+        assert reference["recording_key"] is None
+    else:
+        assert row["error"] == "Submission requires an ISRC"
+        assert reference is None

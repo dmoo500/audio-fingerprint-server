@@ -13,16 +13,16 @@ import pytest
 from test_discogs import RELEASES
 from test_musicbrainz_validation import online_settings, online_store
 
-from fingerprint_server.database.sqlite import Store
-from fingerprint_server.discogs import build_index, matches
-from fingerprint_server.discogs_update import DiscogsClient, IndexUpdate, _read_update
-from fingerprint_server.discogs_update import update as run_update
-from fingerprint_server.settings import Settings
+from fingerprint_server.core.database.sqlite import Store
+from fingerprint_server.core.discogs import build_index, matches
+from fingerprint_server.core.discogs.update import DiscogsClient, IndexUpdate, _read_update
+from fingerprint_server.core.discogs.update import update as run_update
+from fingerprint_server.core.settings import Settings
 
 
 @pytest.fixture(autouse=True)
 def no_request_delay(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("fingerprint_server.discogs_update.REQUEST_INTERVAL", 0)
+    monkeypatch.setattr("fingerprint_server.core.discogs.update.REQUEST_INTERVAL", 0)
 
 
 def update(settings: Settings, client: httpx.Client) -> None:
@@ -62,7 +62,7 @@ def index_and_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     store = online_store(tmp_path)
     settings = online_settings(tmp_path).model_copy(update={"discogs_index": index})
     monkeypatch.setattr(
-        "fingerprint_server.discogs_update.shutil.disk_usage",
+        "fingerprint_server.core.discogs.update.shutil.disk_usage",
         lambda _: SimpleNamespace(free=100 * 1024**3),
     )
     return index, settings, store
@@ -159,7 +159,8 @@ def test_insufficient_space_preserves_index(index_and_settings, monkeypatch: pyt
     index, settings, store = index_and_settings
     before = index.read_bytes()
     monkeypatch.setattr(
-        "fingerprint_server.discogs_update.shutil.disk_usage", lambda _: SimpleNamespace(free=0)
+        "fingerprint_server.core.discogs.update.shutil.disk_usage",
+        lambda _: SimpleNamespace(free=0),
     )
     with _client(gzip.compress(RELEASES.encode()))[0] as client:
         with pytest.raises(OSError, match="free space"):
@@ -177,7 +178,7 @@ def test_space_exhausted_during_build_preserves_index(
     release = RELEASES.split("<releases>", 1)[1].split("</releases>", 1)[0]
     source.write_bytes(gzip.compress(f"<releases>{release * 1000}</releases>".encode()))
     monkeypatch.setattr(
-        "fingerprint_server.discogs.shutil.disk_usage", lambda _: SimpleNamespace(free=0)
+        "fingerprint_server.core.discogs.index.shutil.disk_usage", lambda _: SimpleNamespace(free=0)
     )
     with pytest.raises(OSError, match="free space"):
         build_index(source, index, minimum_free_bytes=1)
@@ -240,11 +241,13 @@ def test_rate_limit_is_retained_across_client_restarts(tmp_path: Path) -> None:
 
 
 def test_requests_are_paced(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("fingerprint_server.discogs_update.REQUEST_INTERVAL", 1.1)
+    monkeypatch.setattr("fingerprint_server.core.discogs.update.REQUEST_INTERVAL", 1.1)
     clock = iter((10.0, 10.1, 11.2))
     delays: list[float] = []
-    monkeypatch.setattr("fingerprint_server.discogs_update.time.monotonic", lambda: next(clock))
-    monkeypatch.setattr("fingerprint_server.discogs_update.time.sleep", delays.append)
+    monkeypatch.setattr(
+        "fingerprint_server.core.discogs.update.time.monotonic", lambda: next(clock)
+    )
+    monkeypatch.setattr("fingerprint_server.core.discogs.update.time.sleep", delays.append)
     with httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(200))) as client:
         DiscogsClient(client, tmp_path / "cooldown").latest(datetime.now(UTC).year)
     assert delays == pytest.approx([1.0])

@@ -13,15 +13,15 @@ from test_landmark_recognition import HEADERS, PATH, query
 from test_postgres_migration import postgres as postgres
 from test_server import audio, recognize, settings
 
-from fingerprint_server.api_state import STORE
-from fingerprint_server.app import create_app
-from fingerprint_server.database.application_keys import ApplicationKeys
-from fingerprint_server.database.recognition_metrics import (
+from fingerprint_server.core.api_state import STORE
+from fingerprint_server.core.app import create_app
+from fingerprint_server.core.database.application_keys import ApplicationKeys
+from fingerprint_server.core.database.recognition_metrics import (
     recognition_history,
     record_attempt,
     record_outcome,
 )
-from fingerprint_server.database.sqlite import QueryTooBroadError, Store
+from fingerprint_server.core.database.sqlite import QueryTooBroadError, Store
 
 
 async def test_core_counts_both_routes_and_errors(tmp_path: Path, monkeypatch) -> None:
@@ -127,7 +127,7 @@ def test_key_metrics_upgrade_and_periods_preserve_existing_totals(
     store.initialize()
     now = 30_000_017
     monkeypatch.setattr(
-        "fingerprint_server.database.recognition_metrics.time.time", lambda: now * 60
+        "fingerprint_server.core.database.recognition_metrics.time.time", lambda: now * 60
     )
     with store.connect() as db:
         db.execute("DROP TABLE recognition_identity_metrics")
@@ -155,7 +155,7 @@ async def test_persistence_failure_does_not_break_recognition(
     def fail(*args):
         raise sqlite3.OperationalError("locked")
 
-    monkeypatch.setattr(f"fingerprint_server.app.{operation}", fail)
+    monkeypatch.setattr(f"fingerprint_server.core.app.{operation}", fail)
     with caplog.at_level(logging.ERROR):
         async with AsyncClient(application) as client:
             response = await client.post(PATH, headers=HEADERS, json=query() | {"fingerprints": []})
@@ -168,7 +168,7 @@ def test_concurrent_updates_and_window_boundaries(tmp_path: Path, monkeypatch) -
     store.initialize()
     now = int(time.time()) // 60
     monkeypatch.setattr(
-        "fingerprint_server.database.recognition_metrics.time.time", lambda: now * 60
+        "fingerprint_server.core.database.recognition_metrics.time.time", lambda: now * 60
     )
 
     def count(_: int) -> None:
@@ -211,7 +211,7 @@ def test_chart_window_includes_inactive_intervals(
     store.initialize()
     now = 30_000_017
     monkeypatch.setattr(
-        "fingerprint_server.database.recognition_metrics.time.time", lambda: now * 60
+        "fingerprint_server.core.database.recognition_metrics.time.time", lambda: now * 60
     )
     empty = recognition_history(store, period)
     assert empty["start_minute"] == now - duration + 1
@@ -232,7 +232,7 @@ def test_week_window_counts_only_the_last_seven_days(tmp_path: Path, monkeypatch
     store.initialize()
     now = 30_000_017
     monkeypatch.setattr(
-        "fingerprint_server.database.recognition_metrics.time.time", lambda: now * 60
+        "fingerprint_server.core.database.recognition_metrics.time.time", lambda: now * 60
     )
     for minute in (now - 10080, now - 10079, now, now + 1):
         record_attempt(store, minute)
@@ -270,7 +270,7 @@ def test_wal_readers_continue_while_a_writer_waits(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("period", ["day", "week"])
 def test_postgres_counters_and_json_values(postgres, tmp_path: Path, period: str) -> None:
-    from fingerprint_server.database.postgres import PostgresStore
+    from fingerprint_server.core.database.postgres import PostgresStore
 
     store = PostgresStore(
         settings(tmp_path, database_backend="postgres", postgres_schema="metrics")

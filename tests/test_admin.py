@@ -23,7 +23,7 @@ create_admin = admin.create_admin
 AdminData = importlib.import_module("fingerprint_server.admin.data").AdminData
 
 ApplicationKeys = importlib.import_module(
-    "fingerprint_server.database.application_keys"
+    "fingerprint_server.core.database.application_keys"
 ).ApplicationKeys
 
 ADMIN_KEY = "admin-only-" + "a" * 32
@@ -71,7 +71,7 @@ def client(monkeypatch):
     def connect(self, **kwargs):
         yield None
 
-    monkeypatch.setattr("fingerprint_server.database.postgres.PostgresStore.connect", connect)
+    monkeypatch.setattr("fingerprint_server.core.database.postgres.PostgresStore.connect", connect)
     overview = {
         "submissions": {"queued": 3, "processing": 2, "pending_metadata": 1},
         "manual_review": 1,
@@ -391,7 +391,7 @@ def test_musicbrainz_selection_locks_and_validates_before_updates(monkeypatch):
     from contextlib import contextmanager
 
     from fingerprint_server.admin.errors import ActionFailed
-    from fingerprint_server.database.codes import SubmissionState
+    from fingerprint_server.core.database.codes import SubmissionState
 
     data = AdminData(configuration())
     db = Mock()
@@ -705,7 +705,7 @@ def test_postgres_review_deletion_is_guarded_and_preserves_reference(postgres):
     from uuid import uuid4
 
     from fingerprint_server.admin.errors import ActionFailed
-    from fingerprint_server.database.codes import SubmissionState
+    from fingerprint_server.core.database.codes import SubmissionState
 
     data = AdminData(configuration(postgres_schema="mb_delete_" + uuid4().hex))
     data.store.initialize()

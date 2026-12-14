@@ -7,12 +7,14 @@ import sqlite3
 from pathlib import Path
 from uuid import UUID
 
+import pytest
 from audio_fingerprint import SAMPLE_RATE
 from test_metadata_gate import use_legacy_landmark_layout
 
-from fingerprint_server.database.sqlite import Store
-from fingerprint_server.database.sqlite.landmarks import insert_landmarks
-from fingerprint_server.database.sqlite.migrations import DB_SCHEMA_VERSION
+from fingerprint_server.core.database.logic import RetainedMetadataConflict
+from fingerprint_server.core.database.sqlite import Store
+from fingerprint_server.core.database.sqlite.landmarks import insert_landmarks
+from fingerprint_server.core.database.sqlite.migrations import DB_SCHEMA_VERSION
 
 RECORDING_ID = "e9c2a2a3-4f4b-4b6a-9c31-3a8b2f3c7f10"
 OTHER_RECORDING_ID = "a61ad03c-8df0-44bf-b999-25d9997d2a24"
@@ -171,7 +173,7 @@ def test_match_returns_best_variant_and_keeps_distinct_recording_competitor(
     assert [row["matched_landmarks"] for row in matches] == [30, 20]
 
 
-def test_verified_duplicate_completes_existing_excluded_reference(tmp_path: Path) -> None:
+def test_verified_duplicate_does_not_replace_existing_excluded_reference(tmp_path: Path) -> None:
     store = Store(tmp_path / "incomplete.db")
     store.initialize()
     store.submit("old-submission", "{}", 10)
@@ -193,13 +195,14 @@ def test_verified_duplicate_completes_existing_excluded_reference(tmp_path: Path
         ).fetchone()
         insert_landmarks(db, [(bytes.fromhex("0" * 20), reference[0], 0)])
 
-    store.finish(
-        "new-submission",
-        "same-acoustic-reference",
-        metadata(duration=1),
-        [("0" * 20, 0)],
-        verified=True,
-    )
+    with pytest.raises(RetainedMetadataConflict):
+        store.finish(
+            "new-submission",
+            "same-acoustic-reference",
+            metadata(duration=1),
+            [("0" * 20, 0)],
+            verified=True,
+        )
 
     with store.connect() as db:
         reference = db.execute(
@@ -207,11 +210,16 @@ def test_verified_duplicate_completes_existing_excluded_reference(tmp_path: Path
             "WHERE reference_key='same-acoustic-reference'"
         ).fetchone()
         assert db.execute("SELECT count(*) FROM landmarks").fetchone()[0] == 1
-    assert json.loads(reference["metadata"])["recording_mbid"] == RECORDING_ID
-    assert reference["publication_ready"] == 1
-    assert reference["recording_key"] == UUID(RECORDING_ID).hex
+    assert json.loads(reference["metadata"]) == {
+        "duration": 1,
+        "title": "",
+        "artists": [],
+        "album": None,
+    }
+    assert reference["publication_ready"] == 0
+    assert reference["recording_key"] is None
     assert store.get_submission("old-submission")["state"] == "pending_metadata"
-    assert store.get_submission("new-submission")["state"] == "processed"
+    assert store.get_submission("new-submission")["state"] == "queued"
 
 
 def test_schema_six_upgrade_groups_only_currently_verified_mbid_without_data_loss(
