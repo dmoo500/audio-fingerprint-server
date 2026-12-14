@@ -10,13 +10,21 @@ from xml.etree.ElementTree import ParseError
 import httpx
 import pytest
 from test_metadata_gate import document, use_schema_fifteen_reverse_layout
-from test_musicbrainz_validation import MBID, online_settings, online_store, run_until_idle
+from test_musicbrainz_validation import (
+    MBID,
+    OTHER,
+    online_settings,
+    online_store,
+    recording,
+    run_until_idle,
+)
 
 from fingerprint_server.database.sqlite.migrations import DB_SCHEMA_VERSION
-from fingerprint_server.discogs import build_index, matches, verify_metadata
+from fingerprint_server.discogs import DiscogsUnavailable, build_index, matches, verify_metadata
 from fingerprint_server.musicbrainz import (
     MusicBrainzService,
     MusicBrainzUnavailable,
+    RecordingReviewRequired,
     VerificationPending,
 )
 from fingerprint_server.settings import Settings
@@ -306,6 +314,144 @@ async def test_discogs_does_not_override_an_ambiguous_musicbrainz_result(
         row = await run_until_idle(worker, store, "candidate")
     assert row["state"] == "pending_metadata"
     assert row["error"] == "MusicBrainz result ambiguous"
+
+
+@pytest.mark.parametrize("existing_review", [False, True])
+@pytest.mark.parametrize("matched", [False, True])
+async def test_discogs_checks_recordings_requiring_review(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, existing_review: bool, matched: bool
+) -> None:
+    """A Discogs match publishes without choosing an ambiguous recording."""
+    dump = tmp_path / "releases.xml.gz"
+    index = tmp_path / "discogs.sqlite"
+    title = "Title" if matched else "Other"
+    dump.write_bytes(
+        gzip.compress(
+            (
+                "<releases><release><title>Album</title>"
+                "<artists><artist><name>Artist</name></artist></artists>"
+                f"<tracklist><track><title>{title}</title><duration>0:12</duration>"
+                "</track></tracklist></release></releases>"
+            ).encode()
+        )
+    )
+    build_index(dump, index)
+    store = online_store(tmp_path)
+    payload = document()
+    payload["metadata"] = {
+        "title": "Title",
+        "artists": ["Artist"],
+        "album": "Album",
+        "duration": 12.0,
+    }
+    store.submit("candidate", json.dumps(payload), 10)
+    candidates = [{"id": MBID}, {"id": "00000000-0000-4000-8000-000000000002"}]
+    configuration = online_settings(tmp_path).model_copy(
+        update={"discogs_index": None if existing_review else index}
+    )
+    async with httpx.AsyncClient() as client:
+        worker = Worker(store, configuration, client)
+        monkeypatch.setattr(worker.musicbrainz, "prefetch", AsyncMock())
+        verify = AsyncMock(side_effect=RecordingReviewRequired(candidates))
+        monkeypatch.setattr(worker.musicbrainz, "verify", verify)
+        if existing_review:
+            row = await run_until_idle(worker, store, "candidate")
+            assert row["state"] == "pending_metadata"
+            worker.settings = configuration.model_copy(update={"discogs_index": index})
+            store.request_pending_recheck()
+        row = await run_until_idle(
+            worker,
+            store,
+            "candidate",
+            completed=lambda: verify.await_count >= (2 if existing_review else 1),
+        )
+    assert row["state"] == ("processed" if matched else "pending_metadata")
+    with store.connect() as db:
+        reference = db.execute("SELECT metadata,recording_key FROM reference_tracks").fetchone()
+        review = db.execute(
+            "SELECT candidates,selected_mbid FROM musicbrainz_reviews WHERE submission_id=?",
+            ("candidate",),
+        ).fetchone()
+    if matched:
+        assert reference is not None
+        assert "recording_mbid" not in json.loads(reference["metadata"])
+        assert reference["recording_key"] is None
+    else:
+        assert reference is None
+        assert review is not None
+        assert json.loads(review["candidates"]) == candidates
+        assert review["selected_mbid"] is None
+
+
+async def test_discogs_does_not_override_a_selected_review(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A manually selected recording cannot be replaced by a Discogs-only result."""
+    async with httpx.AsyncClient() as client:
+        service = MusicBrainzService(online_store(tmp_path), online_settings(tmp_path), client)
+        monkeypatch.setattr(
+            service, "verify", AsyncMock(side_effect=RecordingReviewRequired([{"id": MBID}]))
+        )
+        with pytest.raises(RecordingReviewRequired):
+            await verify_metadata(service, tmp_path / "missing.sqlite", {}, MBID)
+
+
+async def test_review_discogs_index_failure_does_not_publish(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An unavailable Discogs index does not confirm ambiguous metadata."""
+    async with httpx.AsyncClient() as client:
+        service = MusicBrainzService(online_store(tmp_path), online_settings(tmp_path), client)
+        monkeypatch.setattr(
+            service, "verify", AsyncMock(side_effect=RecordingReviewRequired([{"id": MBID}]))
+        )
+        metadata = {"title": "Title", "artists": ["Artist"], "album": "Album", "duration": 12}
+        with pytest.raises(DiscogsUnavailable):
+            await verify_metadata(service, tmp_path / "missing.sqlite", metadata, None)
+
+
+async def test_discogs_fallback_after_musicbrainz_returns_multiple_recordings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Multiple matching MusicBrainz recordings can be published using Discogs metadata."""
+    dump = tmp_path / "releases.xml.gz"
+    index = tmp_path / "discogs.sqlite"
+    dump.write_bytes(
+        gzip.compress(
+            b"<releases><release><title>Album</title>"
+            b"<artists><artist><name>Artist</name></artist></artists>"
+            b"<tracklist><track><title>Title</title><duration>0:12</duration>"
+            b"</track></tracklist></release></releases>"
+        )
+    )
+    build_index(dump, index)
+    store = online_store(tmp_path)
+    payload = document()
+    payload["metadata"] = {
+        "title": "Title",
+        "artists": ["Artist"],
+        "album": "Album",
+        "duration": 12,
+    }
+    store.submit("candidate", json.dumps(payload), 10)
+
+    def reply(request: httpx.Request) -> httpx.Response:
+        assert "query" in request.url.params
+        candidates = [
+            {**recording(identifier), "length": 12000, "isrcs": []} for identifier in (MBID, OTHER)
+        ]
+        return httpx.Response(200, json={"count": 2, "offset": 0, "recordings": candidates})
+
+    configuration = online_settings(tmp_path).model_copy(update={"discogs_index": index})
+    async with httpx.AsyncClient(transport=httpx.MockTransport(reply)) as client:
+        worker = Worker(store, configuration, client)
+        monkeypatch.setattr(worker.musicbrainz, "_wait_until", AsyncMock())
+        row = await run_until_idle(worker, store, "candidate")
+    assert row["state"] == "processed"
+    with store.connect() as db:
+        reference = db.execute("SELECT metadata,recording_key FROM reference_tracks").fetchone()
+        assert "recording_mbid" not in json.loads(reference["metadata"])
+        assert reference["recording_key"] is None
 
 
 @pytest.mark.parametrize("status", [429, 503])

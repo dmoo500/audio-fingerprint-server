@@ -17,7 +17,12 @@ from audio_fingerprint import MAX_DURATION
 
 from fingerprint_server.album_names import album_lookup_names
 from fingerprint_server.async_utils import run_sync
-from fingerprint_server.musicbrainz import MetadataNotFound, MusicBrainzService, _normalized_name
+from fingerprint_server.musicbrainz import (
+    MetadataNotFound,
+    MusicBrainzService,
+    RecordingReviewRequired,
+    _normalized_name,
+)
 from fingerprint_server.schemas import metadata_searchable
 
 LOGGER = logging.getLogger(__name__)
@@ -169,17 +174,19 @@ async def verify_metadata(
             metadata, selected_mbid=selected_mbid, use_audiodb=index is None
         )
         return result, False
-    except MetadataNotFound:
-        if index is None:
+    except (MetadataNotFound, RecordingReviewRequired) as err:
+        if index is None or (selected_mbid and isinstance(err, RecordingReviewRequired)):
             raise
         try:
             found = await run_sync(matches, index, metadata)
-        except (OSError, sqlite3.Error, ValueError) as err:
-            raise DiscogsUnavailable("Discogs index unavailable") from err
+        except (OSError, sqlite3.Error, ValueError) as index_error:
+            raise DiscogsUnavailable("Discogs index unavailable") from index_error
         if found:
             result = dict(metadata)
             result.pop("recording_mbid", None)
             return result, True
+        if isinstance(err, RecordingReviewRequired):
+            raise
         if musicbrainz.audiodb is None:
             raise
         return await musicbrainz.verify(metadata, selected_mbid=selected_mbid), False
