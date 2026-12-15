@@ -52,11 +52,11 @@ Never run two receiver workers against the same database. Keep credentials, coll
 
 ### MusicBrainz capacity planning before public operation
 
-An optional, separately operated MusicBrainz mirror is a future capacity option, not part of this deployment. The worker currently uses direct recording-ID and ISRC lookups, so indexed full-text search is not required for its present calls. Measure time spent on uncached lookups versus landmark publication before provisioning a mirror; neither more APIs nor a mirror alone proves higher ingestion throughput.
+An optional, separately operated MusicBrainz mirror is a future capacity option, not part of this deployment. The worker uses recording-ID and ISRC lookups as well as recording and release searches, so a mirror must support those search endpoints too. Measure time spent on uncached lookups versus landmark publication before provisioning a mirror; neither more APIs nor a mirror alone proves higher ingestion throughput.
 
 The client accepts `FP_MUSICBRAINZ_BASE_URL`, but still paces uncached requests at 1.1-second intervals for every endpoint. A mirror therefore also needs a tested, explicitly bounded private-endpoint request policy before we can use its additional capacity. Keep caching and error cooldowns. Do not silently fall back to the public API with a higher private-mirror request budget.
 
-The [official mirror deployment](https://github.com/metabrainz/musicbrainz-docker) lists approximately two CPU threads, 4 GB RAM and 100 GB disk without indexed search; allow additional space for imports, backups and upgrades. Confirm the chosen release's architecture support and actual collection size on the target host. Keep its database, credentials, volumes and release lifecycle separate from the fingerprint database.
+The [official mirror deployment](https://github.com/metabrainz/musicbrainz-docker) lists approximately two CPU threads, 4 GB RAM and 100 GB disk without indexed search; search, imports, backups and upgrades need additional resources. Confirm the chosen release's search support, architecture and resource requirements before provisioning. Keep its database, credentials, volumes and release lifecycle separate from the fingerprint database.
 
 Before enabling it for public operation, plan:
 

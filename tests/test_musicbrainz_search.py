@@ -124,6 +124,7 @@ async def test_barcode_scope_requires_one_complete_matching_release(tmp_path, re
     [
         ("Source album", "Source album: Longer subtitle", False, True),
         ("Source album: Longer subtitle", "Source album", False, True),
+        ("Source album (Deluxe)", "Source album", False, True),
         ("Source album (Deluxe Edition)", "Source album", False, True),
         ("Source album live", "Source album: Longer subtitle", False, False),
         ("Source album", "Source album: Longer subtitle", True, False),
@@ -299,6 +300,7 @@ async def test_live_barcode_context_never_replaces_recording_checks(
         ({}, {"position": 25}, {}, {}, False),
         ({}, {"number": "25"}, {}, {}, False),
         ({}, {"title": "Title (Radio edit)"}, {}, {}, False),
+        ({}, {"title": "Title (Dub verison)"}, {}, {}, False),
         ({}, {"length": 15000}, {}, {}, False),
         ({}, {}, {"barcode": "111111111111"}, {}, False),
         ({}, {}, {}, {"disambiguation": "another version"}, False),

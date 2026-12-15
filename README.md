@@ -25,7 +25,7 @@ This is an experimental service. Recognition quality depends on indexed coverage
 | [Administrator website](docs/operations/admin.md) | Browse submissions and references, unresolved ISRCs, retry/delete actions and personal keys |
 | [HTTP API](docs/api.md) | Endpoints, [OpenAPI specification](openapi.json), generated clients, credentials and limits |
 | [Credentials and APISIX gateway](docs/operations/gateway.md) | Personal keys, application tokens, gateway setup, rotation and rollback |
-| [MusicBrainz and pending metadata](docs/metadata.md) | Verification, cooldowns, housekeeping, shared FIFO queue and manual rechecks |
+| [Metadata verification](docs/metadata.md) | Verification flow, source configuration, pending submissions and rechecks |
 | [Benchmarks](docs/benchmarks.md) | Storage and codec measurements, charts and short-capture experiments |
 | [Development and validation](docs/development.md) | Source layout, Pre-Commit/secret safeguards, tests and recognition limitations |
 
@@ -33,16 +33,4 @@ See the [documentation index](docs/README.md) for task-oriented links. Commands 
 
 ## Benchmark results and shipped optimizations
 
-Measurements and charts have moved to [Benchmarks](docs/benchmarks.md#benchmark-results-and-shipped-optimizations).
-
-### Database storage
-
-See [database storage measurements](docs/benchmarks.md#database-storage).
-
-### Library extraction and document encoding
-
-See [library extraction and document encoding](docs/benchmarks.md#library-extraction-and-document-encoding).
-
-### Short-capture recognition
-
-See [short-capture recognition results](docs/benchmarks.md#short-capture-recognition).
+See [Benchmarks](docs/benchmarks.md) for storage, extraction and recognition measurements.

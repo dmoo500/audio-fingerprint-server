@@ -44,7 +44,9 @@ Schema 2 retains public reference keys, hashes and offsets. Schemas 11 and 13 re
 
 The local timing tests ran on a shared machine and are not performance guarantees. An earlier synthetic baseline with 36 MB JSON and one million landmarks occupied about 238.3 MiB; it was not a production before/after measurement.
 
-### Exploratory work (not deployed)
+### Historical exploratory work
+
+These are measurements of individual prototypes. Later schemas implement some related ideas; the prototype results are not measurements of the deployed implementation.
 
 | Candidate | Isolated result | Remaining work |
 | --- | --- | --- |

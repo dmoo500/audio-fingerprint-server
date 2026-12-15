@@ -125,7 +125,7 @@ corepack enable
 cd frontend/recognition
 pnpm install --frozen-lockfile
 pnpm build
-cd ..
+cd ../..
 ```
 
 After loading the private environment:

@@ -97,6 +97,14 @@ async def test_candidate_does_not_need_a_musicbrainz_id(tmp_path):
     assert await checker.check({**METADATA, "album": "Album"})
 
 
+async def test_deluxe_album_suffix_preserves_submitted_metadata(tmp_path):
+    session = session_for({"track": [track()]})
+    checker = AudioDBChecker(AudioDBClient(online_store(tmp_path), SecretStr("123"), session))
+    metadata = {**METADATA, "album": "Album (Deluxe)"}
+    assert await checker.check(metadata)
+    assert metadata["album"] == "Album (Deluxe)"
+
+
 @pytest.mark.parametrize(
     "payload,status",
     [

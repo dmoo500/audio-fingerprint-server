@@ -4,7 +4,7 @@
 
 ## API keys and future administration
 
-**Default / legacy mode:** two shared secrets supplied through environment variables, with no API-key database or admin UI in the fingerprint server.
+**Default / legacy mode:** two shared secrets supplied through environment variables, without individual personal API keys.
 
 | Key | Access |
 | --- | --- |
@@ -13,7 +13,7 @@
 
 Availability uses the upload role and both gateway credentials, with its own per-consumer rate limit so preflight requests do not consume the submission route's allowance. Re-run the existing gateway configuration process after upgrading to install the new route; existing personal credentials are preserved.
 
-In this default mode there are no individual accounts, per-contributor credentials, expiry dates or individual revocation. Rotation requires changing the configured secret and restarting the service; all clients using that secret must be updated. Request budgets are shared per scope within the process, not assigned to individual users. The browser keeps its read key only in the current page, but anyone holding that key has its full permissions. There is no public self-service key issuance.
+In this default mode there are no individual API accounts, per-contributor credentials, expiry dates or individual revocation. Rotation requires changing the configured secret and restarting the service; all clients using that secret must be updated. Request budgets are shared per scope, not assigned to individual users. The separate [recognition app](recognition.md) keeps its read credential on the server, not in the browser. There is no public self-service key issuance.
 
 ### Optional APISIX mode: application token AND personal token
 

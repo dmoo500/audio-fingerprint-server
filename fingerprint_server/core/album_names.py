@@ -3,7 +3,8 @@
 import re
 
 _EDITION = (
-    r"single|ep|deluxe\s+edition|expanded\s+edition|bonus\s+track\s+version|"
+    r"single|ep|deluxe(?:\s+edition)?|expanded\s+edition|"
+    r"bonus\s+tracks?\s+(?:edition|version)|"
     r"(?:\d+(?:st|nd|rd|th)\s+)?anniversary\s+edition|"
     r"(?:\d{4}\s+)?remastered(?:\s+\d{4})?"
 )
