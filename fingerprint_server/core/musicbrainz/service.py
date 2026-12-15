@@ -37,6 +37,10 @@ from fingerprint_server.core.musicbrainz.matching import (
     _search_phrase,
     recording_matches,
 )
+from fingerprint_server.core.musicbrainz.release_track import (
+    barcode_release,
+    release_track_matches,
+)
 from fingerprint_server.core.schemas import ISRC_PATTERN, has_metadata_value, metadata_searchable
 
 LOGGER = logging.getLogger(__name__)
@@ -431,31 +435,18 @@ class MusicBrainzService(MusicBrainzClient):
         return None
 
     async def _barcode_release(self, metadata: dict[str, Any]) -> str | None:
-        barcode, album = metadata.get("album_barcode"), metadata.get("album")
-        if not isinstance(barcode, str) or not isinstance(album, str) or not album.strip():
-            return None
-        payload = barcode.lstrip("0")
-        variants = {payload.zfill(size) for size in (8, 12, 13, 14, 15) if len(payload) <= size}
-        response = await self.lookup(
-            "release_search",
-            "(" + " OR ".join(f"barcode:{item}" for item in sorted(variants)) + ")",
-        )
-        if response["status"] != "resolved" or not response["complete"]:
-            return None
-        releases = {
-            item["id"]: item["title"]
-            for item in response["releases"]
-            if item["barcode"].lstrip("0") == payload
-        }
-        if len(releases) != 1:
-            return None
-        release_id, release_title = next(iter(releases.items()))
-        return release_id if _barcode_album_matches(album, release_title) else None
+        album = metadata.get("album")
+        release = await barcode_release(self, metadata)
+        if release and isinstance(album, str) and _barcode_album_matches(album, release["title"]):
+            return release["id"]
+        return None
 
     async def _confirmed_recording_matches(
         self, recording: dict[str, Any], metadata: dict[str, Any]
     ) -> bool:
         if _metadata_matches(recording, metadata, contextual=True):
+            return True
+        if await release_track_matches(self, recording, metadata):
             return True
         if not _live_album_matches(recording, metadata):
             return False

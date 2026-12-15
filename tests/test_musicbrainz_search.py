@@ -3,6 +3,7 @@
 import json
 import logging
 from pathlib import Path
+from unittest.mock import AsyncMock
 from uuid import UUID
 
 import httpx
@@ -27,6 +28,8 @@ from fingerprint_server.core.musicbrainz import (
     RecordingReviewRequired,
     VerificationPending,
 )
+from fingerprint_server.core.musicbrainz.checker import MusicBrainzChecker
+from fingerprint_server.core.musicbrainz.parsing import parse_release_tracks
 from fingerprint_server.core.schemas import AvailabilityItem, SubmissionMetadata
 from fingerprint_server.core.worker import Worker
 
@@ -276,6 +279,236 @@ async def test_live_barcode_context_never_replaces_recording_checks(
         service = MusicBrainzService(online_store(tmp_path), online_settings(tmp_path), client)
         with pytest.raises(VerificationPending):
             await service.verify(metadata)
+
+
+@pytest.mark.parametrize(
+    ("metadata_change", "track_change", "release_change", "source_change", "expected"),
+    [
+        ({}, {}, {}, {}, True),
+        ({}, {"title": "Title"}, {}, {}, True),
+        ({"title": "Title (Radio edit)"}, {}, {}, {}, False),
+        ({"artists": ["Another artist"]}, {}, {}, {}, False),
+        ({"duration": 15.0}, {}, {}, {}, False),
+        ({"album": "Another album"}, {}, {}, {}, False),
+        ({"disc_number": None}, {}, {}, {}, False),
+        ({"track_number": None}, {}, {}, {}, False),
+        ({"album_barcode": None}, {}, {}, {}, False),
+        ({"release_mbid": OTHER}, {}, {}, {}, False),
+        ({"release_group_mbid": OTHER}, {}, {}, {}, False),
+        ({}, {"recording": {"id": OTHER}}, {}, {}, False),
+        ({}, {"position": 25}, {}, {}, False),
+        ({}, {"number": "25"}, {}, {}, False),
+        ({}, {"title": "Title (Radio edit)"}, {}, {}, False),
+        ({}, {"length": 15000}, {}, {}, False),
+        ({}, {}, {"barcode": "111111111111"}, {}, False),
+        ({}, {}, {}, {"disambiguation": "another version"}, False),
+    ],
+)
+async def test_omitted_version_requires_exact_release_track(
+    tmp_path, metadata_change, track_change, release_change, source_change, expected
+):
+    source = candidate(
+        title="Title (Dub version)",
+        releases=[{"id": RELEASE, "title": "Album"}],
+        **source_change,
+    )
+    track = {
+        "position": 26,
+        "number": "26",
+        "title": "Title (Dub version)",
+        "length": 12000,
+        "recording": {"id": MBID},
+        **track_change,
+    }
+    release = {
+        "id": RELEASE,
+        "barcode": BARCODE,
+        "release-group": {"id": GROUP},
+        "media": [{"position": 1, "track-count": 1, "track-offset": 0, "tracks": [track]}],
+        **release_change,
+    }
+    requests = []
+
+    def reply(request):
+        requests.append(request)
+        if "/isrc/" in request.url.path:
+            return httpx.Response(404)
+        if request.url.path.endswith("/release"):
+            return httpx.Response(
+                200,
+                json={
+                    "count": 1,
+                    "offset": 0,
+                    "releases": [{"id": RELEASE, "title": "Album (Deluxe)", "barcode": BARCODE}],
+                },
+            )
+        if f"/release/{RELEASE}" in request.url.path:
+            return httpx.Response(200, json=release)
+        if "/recording/" in request.url.path:
+            return httpx.Response(200, json=source)
+        pytest.fail(f"Unexpected request: {request.url.path}")
+
+    metadata = {
+        **METADATA,
+        "album": "Album",
+        "album_barcode": BARCODE,
+        "disc_number": 1,
+        "track_number": 26,
+        "recording_mbid": MBID,
+        **metadata_change,
+    }
+    original = metadata.copy()
+    async with httpx.AsyncClient(transport=httpx.MockTransport(reply)) as client:
+        service = MusicBrainzService(online_store(tmp_path), online_settings(tmp_path), client)
+        service._wait_until = AsyncMock()
+        try:
+            confirmed = await MusicBrainzChecker(service, []).check(metadata)
+        except VerificationPending:
+            confirmed = False
+        assert confirmed is expected
+    assert metadata == original
+    if expected:
+        assert sum(f"/release/{RELEASE}" in request.url.path for request in requests) == 1
+
+
+async def test_omitted_version_requires_unique_barcode_release(tmp_path):
+    source = candidate(title="Title (Dub version)", releases=[{"id": RELEASE, "title": "Album"}])
+
+    def reply(request):
+        if "/isrc/" in request.url.path:
+            return httpx.Response(404)
+        if request.url.path.endswith("/release"):
+            return httpx.Response(
+                200,
+                json={
+                    "count": 2,
+                    "offset": 0,
+                    "releases": [
+                        {"id": RELEASE, "title": "Album", "barcode": BARCODE},
+                        {"id": OTHER, "title": "Album", "barcode": BARCODE},
+                    ],
+                },
+            )
+        if "/recording/" in request.url.path:
+            return httpx.Response(200, json=source)
+        pytest.fail(f"Unexpected request: {request.url.path}")
+
+    metadata = {
+        **METADATA,
+        "album": "Album",
+        "album_barcode": BARCODE,
+        "disc_number": 1,
+        "track_number": 26,
+        "recording_mbid": MBID,
+    }
+    async with httpx.AsyncClient(transport=httpx.MockTransport(reply)) as client:
+        service = MusicBrainzService(online_store(tmp_path), online_settings(tmp_path), client)
+        service._wait_until = AsyncMock()
+        with pytest.raises(VerificationPending):
+            await MusicBrainzChecker(service, []).check(metadata)
+
+
+@pytest.mark.parametrize(("unique", "with_mbid"), [(True, False), (False, False), (True, True)])
+async def test_omitted_version_publication_preserves_metadata(tmp_path, unique, with_mbid):
+    source = candidate(
+        title="Title (D.I.M. vs. Other remix)",
+        isrcs=[ISRC],
+        releases=[{"id": RELEASE, "title": "Album"}],
+    )
+    release = {
+        "id": RELEASE,
+        "barcode": BARCODE,
+        "media": [
+            {
+                "position": 1,
+                "track-count": 1,
+                "track-offset": 0,
+                "tracks": [
+                    {
+                        "position": 6,
+                        "number": "6",
+                        "title": "Title (D.I.M. vs Other remix)",
+                        "length": 12000,
+                        "recording": {"id": MBID},
+                    }
+                ],
+            }
+        ],
+    }
+
+    def reply(request):
+        if "/isrc/" in request.url.path:
+            recordings = [source] if unique else [source, candidate(OTHER, isrcs=[ISRC])]
+            return httpx.Response(200, json={"isrc": ISRC, "recordings": recordings})
+        if request.url.path.endswith("/release"):
+            return httpx.Response(
+                200,
+                json={
+                    "count": 1,
+                    "offset": 0,
+                    "releases": [{"id": RELEASE, "title": "Album", "barcode": BARCODE}],
+                },
+            )
+        if f"/release/{RELEASE}" in request.url.path:
+            return httpx.Response(200, json=release)
+        if "/recording/" in request.url.path:
+            return httpx.Response(200, json=source)
+        pytest.fail(f"Unexpected request: {request.url.path}")
+
+    store = online_store(tmp_path)
+    payload = document()
+    payload["metadata"] = {
+        **METADATA,
+        "album": "Album",
+        "album_barcode": BARCODE,
+        "disc_number": 1,
+        "track_number": 6,
+    }
+    if with_mbid:
+        payload["metadata"]["recording_mbid"] = MBID
+    store.submit("omitted-version", json.dumps(payload), 10)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(reply)) as client:
+        worker = Worker(store, online_settings(tmp_path), client)
+        worker.musicbrainz._wait_until = AsyncMock()
+        row = await run_until_idle(worker, store, "omitted-version")
+    if unique:
+        assert row["state"] == "processed"
+        published = store.reference_metadata(row["reference_id"])
+        assert published["title"] == "Title"
+        assert published["isrc"] == ISRC
+        assert published.get("recording_mbid") == (MBID if with_mbid else None)
+        assert "album_barcode" not in published
+        assert "disc_number" not in published
+        assert "track_number" not in published
+    else:
+        assert row["state"] == "pending_metadata"
+
+
+@pytest.mark.parametrize(("count", "offset"), [(2, 0), (1, 1), (None, 0)])
+def test_release_tracks_require_complete_medium(count, offset):
+    with pytest.raises(ValueError):
+        parse_release_tracks(
+            {
+                "id": RELEASE,
+                "barcode": BARCODE,
+                "media": [
+                    {
+                        "position": 1,
+                        "track-count": count,
+                        "track-offset": offset,
+                        "tracks": [
+                            {
+                                "position": 1,
+                                "number": "1",
+                                "title": "Title",
+                                "length": 12000,
+                                "recording": {"id": MBID},
+                            }
+                        ],
+                    }
+                ],
+            }
+        )
 
 
 async def test_barcode_is_used_for_verification_but_not_published(tmp_path):

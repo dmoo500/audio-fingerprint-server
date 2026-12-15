@@ -87,6 +87,67 @@ def parse_artwork(value: dict[str, Any], *, offset: int = 0) -> dict[str, Any]:
     }
 
 
+def parse_release_tracks(value: dict[str, Any]) -> dict[str, Any]:
+    """Extract release track positions and recording identities."""
+    identifier = str(UUID(value["id"]))
+    barcode = value.get("barcode")
+    media = value.get("media")
+    group = value.get("release-group")
+    if not isinstance(barcode, str) or not isinstance(media, list) or len(media) > 999:
+        raise ValueError("Invalid release track data")
+    if group is not None and not isinstance(group, dict):
+        raise ValueError("Invalid release group")
+    group_id = str(UUID(group["id"])) if group and group.get("id") else None
+    tracks = []
+    for medium in media:
+        if not isinstance(medium, dict):
+            raise ValueError("Invalid release medium")
+        disc, entries = medium.get("position"), medium.get("tracks")
+        count, offset = medium.get("track-count"), medium.get("track-offset", 0)
+        if (
+            type(disc) is not int
+            or disc < 1
+            or not isinstance(entries, list)
+            or len(entries) > 9999
+            or type(count) is not int
+            or count != len(entries)
+            or type(offset) is not int
+            or offset != 0
+        ):
+            raise ValueError("Invalid release medium tracks")
+        for track in entries:
+            if not isinstance(track, dict):
+                raise ValueError("Invalid release track")
+            position, number, title = track.get("position"), track.get("number"), track.get("title")
+            length, recording = track.get("length"), track.get("recording")
+            if (
+                type(position) is not int
+                or position < 1
+                or not isinstance(number, str)
+                or not isinstance(title, str)
+                or (length is not None and (type(length) is not int or length < 0))
+                or not isinstance(recording, dict)
+            ):
+                raise ValueError("Invalid release track fields")
+            tracks.append(
+                {
+                    "disc": disc,
+                    "position": position,
+                    "number": number,
+                    "title": title,
+                    "length": length,
+                    "recording_id": str(UUID(recording["id"])),
+                }
+            )
+    return {
+        "status": "resolved",
+        "id": identifier,
+        "barcode": barcode,
+        "group_id": group_id,
+        "tracks": tracks,
+    }
+
+
 def parse_recording(value: Any) -> dict[str, Any]:
     """Extract only validated recording data from a MusicBrainz response."""
     if not isinstance(value, dict) or not isinstance(value.get("id"), str):

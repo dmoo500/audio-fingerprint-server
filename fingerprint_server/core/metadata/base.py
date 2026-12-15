@@ -17,6 +17,8 @@ type MetadataField = Literal[
     "release_mbid",
     "release_group_mbid",
     "album_barcode",
+    "disc_number",
+    "track_number",
 ]
 
 

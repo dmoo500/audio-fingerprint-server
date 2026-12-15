@@ -13,7 +13,11 @@ import httpx
 
 from fingerprint_server.core.database import Storage
 from fingerprint_server.core.musicbrainz.errors import EnrichmentError, MusicBrainzUnavailable
-from fingerprint_server.core.musicbrainz.parsing import parse_artwork, parse_recording
+from fingerprint_server.core.musicbrainz.parsing import (
+    parse_artwork,
+    parse_recording,
+    parse_release_tracks,
+)
 from fingerprint_server.core.settings import Settings
 from fingerprint_server.shared.async_utils import run_sync
 from fingerprint_server.shared.http_utils import retry_after
@@ -120,6 +124,8 @@ class MusicBrainzClient:
             (
                 f"{str(self.settings.musicbrainz_base_url).rstrip('/')}/release"
                 if kind in ("artwork", "release_search")
+                else f"{str(self.settings.musicbrainz_base_url).rstrip('/')}/release/{identifier}"
+                if kind == "release_tracks"
                 else f"{str(self.settings.musicbrainz_base_url).rstrip('/')}/recording"
                 if kind in ("search", "search_expanded", "batch", "release_search")
                 else f"{str(self.settings.musicbrainz_base_url).rstrip('/')}/{kind}/{identifier}"
@@ -140,7 +146,9 @@ class MusicBrainzClient:
             }
             if kind in ("search", "search_expanded", "batch", "release_search")
             else {
-                "inc": "artists+isrcs+releases+release-groups"
+                "inc": "recordings+release-groups"
+                if kind == "release_tracks"
+                else "artists+isrcs+releases+release-groups"
                 if kind == "recording"
                 else "artists+releases",
                 "fmt": "json",
@@ -183,6 +191,8 @@ class MusicBrainzClient:
                         raise ValueError
                     if kind == "artwork":
                         result = self.parse_artwork(document, offset=page_offset)
+                    elif kind == "release_tracks":
+                        result = parse_release_tracks(document)
                     elif kind == "release_search":
                         releases = document.get("releases")
                         count, offset = document.get("count"), document.get("offset")

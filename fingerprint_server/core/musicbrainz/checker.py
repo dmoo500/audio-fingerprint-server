@@ -14,7 +14,15 @@ class MusicBrainzChecker(MetadataChecker):
     name = "MusicBrainz"
     confirms_recording_mbid = True
     optional_fields: frozenset[MetadataField] = frozenset(
-        {"isrc", "recording_mbid", "release_mbid", "release_group_mbid", "album_barcode"}
+        {
+            "isrc",
+            "recording_mbid",
+            "release_mbid",
+            "release_group_mbid",
+            "album_barcode",
+            "disc_number",
+            "track_number",
+        }
     )
 
     def __init__(
