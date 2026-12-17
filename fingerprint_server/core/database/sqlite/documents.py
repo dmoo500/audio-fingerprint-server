@@ -14,6 +14,16 @@ from typing import Protocol
 import zstandard
 from audio_fingerprint import MAX_DOCUMENT_BYTES
 
+from fingerprint_server.core.database.sqlite.dictionary_documents import (
+    MAGIC as DICTIONARY_MAGIC,
+)
+from fingerprint_server.core.database.sqlite.dictionary_documents import (
+    DocumentHashCache,
+    compress_dictionary_document,
+    generation,
+    restore_dictionary_document,
+)
+
 LOGGER = logging.getLogger(__name__)
 ZSTD_MAGIC = b"FPZ1"
 ZSTD_HEADER = struct.Struct(">4sII32s")
@@ -51,7 +61,14 @@ def validate_document_columns(db: sqlite3.Connection) -> None:
         raise RuntimeError("Unrecognized compressed submission columns")
 
 
-def restore_document(document: str, compressed: bytes | None, size: int | None) -> str:
+def restore_document(
+    document: str,
+    compressed: bytes | None,
+    size: int | None,
+    *,
+    db: sqlite3.Connection | None = None,
+    cache: DocumentHashCache | None = None,
+) -> str:
     """Return the original submission document, rejecting damaged compressed data."""
     if compressed is None:
         if size is not None:
@@ -60,6 +77,10 @@ def restore_document(document: str, compressed: bytes | None, size: int | None) 
     if size is None or size < 0 or size > MAX_DOCUMENT_BYTES:
         raise ValueError("Submission document has invalid uncompressed size")
     try:
+        if compressed.startswith(DICTIONARY_MAGIC):
+            if db is None:
+                raise ValueError("Dictionary document requires its source database")
+            return restore_dictionary_document(db, compressed, size, cache)
         if compressed.startswith(ZSTD_MAGIC):
             if len(compressed) < ZSTD_HEADER.size:
                 raise ValueError("Submission document has invalid compressed content")
@@ -77,6 +98,7 @@ def restore_document(document: str, compressed: bytes | None, size: int | None) 
             if reconstructed_size != size:
                 raise ValueError("Submission document has invalid compressed content")
             payload = zstandard.ZstdDecompressor().decompress(frame, allow_extra_data=False)
+            # The stored binary avoids Base64 overhead, but callers need the original JSON bytes.
             raw = (
                 payload[:prefix_size]
                 + base64.b64encode(payload[prefix_size : prefix_size + binary_size])
@@ -91,6 +113,7 @@ def restore_document(document: str, compressed: bytes | None, size: int | None) 
                 raise ValueError("Submission document has invalid compressed content")
         if len(raw) != size:
             raise ValueError("Submission document has invalid compressed content")
+        # A checksum of the original also catches errors during reconstruction.
         if compressed.startswith(ZSTD_MAGIC) and hashlib.sha256(raw).digest() != checksum:
             raise ValueError("Submission document has invalid compressed content")
         return raw.decode("utf-8")
@@ -115,6 +138,7 @@ def _compress_document(raw: bytes) -> bytes:
                     "Cannot split invalid fingerprint encoding; retaining whole document"
                 )
             else:
+                # Only canonical, uniquely located Base64 can be rebuilt byte-for-byte.
                 if base64.b64encode(packed) == encoded and raw.count(encoded) == 1:
                     prefix, suffix = raw.split(encoded, 1)
                     prefix_size, binary_size = len(prefix), len(packed)
@@ -129,20 +153,25 @@ class SQLiteDocumentMixin(Protocol):
 
     def connect(self) -> AbstractContextManager[sqlite3.Connection]: ...
 
+    document_cache: DocumentHashCache
+
     def compress_next_document(self, cursor: int) -> int | None:
         """Compress one unchanged document after the cursor, or finish the current pass."""
         with self.connect() as db:
             row = db.execute(
-                "SELECT rowid,id,document,document_compressed,document_bytes,document_chars "
+                "SELECT rowid,id,document,document_compressed,document_bytes,document_chars,"
+                "reference_id "
                 "FROM submissions WHERE rowid>? AND document_optimized=0 "
                 "ORDER BY rowid LIMIT 1",
                 (cursor,),
             ).fetchone()
             if row is None:
                 return None
-            rowid, submission_id, projection, old_compressed, old_bytes, old_chars = row
+            rowid, submission_id, projection, old_compressed, old_bytes, old_chars, reference = row
             try:
-                document = restore_document(projection, old_compressed, old_bytes)
+                document = restore_document(
+                    projection, old_compressed, old_bytes, db=db, cache=self.document_cache
+                )
             except (TypeError, ValueError) as err:
                 LOGGER.warning("Cannot compress submission %s: %s", submission_id, err)
                 return rowid
@@ -191,9 +220,53 @@ class SQLiteDocumentMixin(Protocol):
                 return rowid
             if old_compressed is not None and len(compressed) >= len(old_compressed):
                 compressed = old_compressed
-            if restore_document(projection, compressed, len(raw)) != document:
+            if (
+                restore_document(projection, compressed, len(raw), db=db, cache=self.document_cache)
+                != document
+            ):
                 raise ValueError("Submission compression failed its round-trip check")
+            # Compression and dictionary reads must not hold up the SQLite writer.
+            db.execute("SAVEPOINT prepare_dictionary_document")
+            try:
+                epoch = generation(db)
+                candidate = compress_dictionary_document(db, raw, reference)
+                if candidate is not None and len(candidate[0]) < len(compressed):
+                    compressed = candidate[0]
+                    if (
+                        restore_document(
+                            projection, compressed, len(raw), db=db, cache=self.document_cache
+                        )
+                        != document
+                    ):
+                        raise ValueError("Dictionary compression failed its round-trip check")
+            finally:
+                db.execute("RELEASE prepare_dictionary_document")
             db.execute("BEGIN IMMEDIATE")
+            current = db.execute(
+                "SELECT document,document_compressed,document_bytes,document_chars,reference_id "
+                "FROM submissions WHERE rowid=? AND document_optimized=0",
+                (rowid,),
+            ).fetchone()
+            if current is None or tuple(current) != (
+                row[2],
+                old_compressed,
+                old_bytes,
+                old_chars,
+                reference,
+            ):
+                return rowid
+            if generation(db) != epoch or (
+                candidate is not None
+                and db.execute(
+                    "SELECT 1 FROM reference_tracks WHERE id=? AND reference_key=?",
+                    (candidate[1], reference),
+                ).fetchone()
+                is None
+            ):
+                LOGGER.info(
+                    "Deferring submission %s compression: dictionary changed", submission_id
+                )
+                return rowid
             db.execute(
                 "UPDATE submissions SET document=?,document_compressed=?,document_bytes=?,"
                 "document_chars=?,document_optimized=1 "
@@ -211,4 +284,9 @@ class SQLiteDocumentMixin(Protocol):
                     old_chars,
                 ),
             )
+            if candidate is not None and compressed.startswith(DICTIONARY_MAGIC):
+                db.execute(
+                    "INSERT OR REPLACE INTO submission_document_references VALUES(?,?)",
+                    (submission_id, candidate[1]),
+                )
             return rowid

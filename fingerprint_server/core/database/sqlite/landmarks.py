@@ -5,6 +5,9 @@ import logging
 import sqlite3
 from collections.abc import Iterable
 
+from fingerprint_server.core.database.sqlite.dictionary_documents import (
+    materialize_reference_documents,
+)
 from fingerprint_server.core.database.sqlite.posting_blocks import (
     LANDMARKS_VIEW,
     POSTING_BLOCKS_TABLE,
@@ -24,6 +27,7 @@ from fingerprint_server.core.database.sqlite.reverse_index import (
     rebuild_reference_blocks,
 )
 
+# A shared hash dictionary avoids repeating the ten-byte hash in every posting.
 LANDMARK_SCHEMA = f"""
 CREATE TABLE landmark_hashes (
     id INTEGER PRIMARY KEY, posting_parts INTEGER NOT NULL DEFAULT 0 CHECK(posting_parts>=0),
@@ -374,6 +378,7 @@ def delete_reference_landmarks(db: sqlite3.Connection, reference_id: int) -> int
         db.execute("BEGIN IMMEDIATE")
     db.execute("SAVEPOINT delete_reference_landmarks")
     try:
+        materialize_reference_documents(db, reference_id)
         hash_ids = read_reference_hash_ids(db, reference_id)
         if not hash_ids:
             if db.execute(

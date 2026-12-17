@@ -16,6 +16,7 @@ from test_metadata_gate import (
 from test_postgres_migration import migration as migration
 from test_postgres_migration import postgres as postgres
 from test_postgres_migration import source as source
+from test_sqlite_dictionary_documents import published
 from test_sqlite_document_compression import submission
 
 from fingerprint_server.core.artwork import ArtworkStore
@@ -49,6 +50,27 @@ def test_rejects_unknown_application_registry_version(source: Path, migration: d
 def imported(source: Path, postgres, migration: dict) -> None:
     with sqlite3.connect(source) as db:
         migration["migrate"](db, postgres, "reverse_test")
+
+
+def test_dictionary_document_survives_postgres_roundtrip(
+    source: Path, postgres, migration: dict, reverse: dict, tmp_path: Path
+) -> None:
+    store = Store(source)
+    raw = published(store, "dictionary")
+    imported(source, postgres, migration)
+    with postgres.transaction():
+        postgres.execute("SET LOCAL search_path TO reverse_test,pg_catalog")
+        assert (
+            postgres.execute("SELECT document FROM submissions WHERE id='dictionary'").fetchone()[0]
+            == raw
+        )
+    output = tmp_path / "restored-dictionary.db"
+    reverse["export_sqlite"](postgres, "reverse_test", output)
+    restored = Store(output)
+    restored.initialize()
+    assert restored.submit("dictionary", raw, 10)["document"] == raw
+    assert restored.compress_next_document(2) == 3
+    assert restored.submit("dictionary", raw, 10)["document"] == raw
 
 
 def test_compressed_submission_roundtrip(

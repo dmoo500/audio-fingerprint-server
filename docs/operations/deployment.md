@@ -75,6 +75,7 @@ Install `uv pip install -e '.[postgres]'` for native runs. The Docker image incl
 | --- | --- | --- |
 | `FP_DATABASE_BACKEND` | `sqlite` | Explicitly choose `sqlite` or `postgres`; errors never fall back to another database. |
 | `FP_DATABASE` | `data/fingerprints.db` | SQLite path; ignored by PostgreSQL. |
+| `FP_SQLITE_DOCUMENT_CACHE_MIB` | `256` | Retained SQLite document hash-cache budget in MiB; `0` disables it. Decoding buffers and the rest of the process use additional memory. Missing hashes are read from SQLite; see the [migration guide](database-migration.md#sqlite-schema-18-dictionary-backed-documents). |
 | `FP_POSTGRES_SCHEMA` | `fingerprints` | Dedicated schema; 1–63 lowercase ASCII letters, digits or underscores, starting with a letter. A missing schema is created; an unrecognized existing schema or unsupported version stops startup. |
 | `FP_POSTGRES_DSN` | unset | Optional secret libpq connection string; otherwise use standard libpq environment variables. |
 | `FP_SERVICE_ROLE` | `all` | `all` runs API and worker together; PostgreSQL also permits `api` or `worker` separately. SQLite rejects split roles. |
@@ -102,7 +103,7 @@ Only the ingestion owner recovers interrupted jobs and applies verification-mode
 
 Import SQLite with the [offline migration tool](../benchmarks/postgresql-runtime.md#offline-migration), not by merely changing `FP_DATABASE_BACKEND`. Its PostgreSQL format 5 is the runtime's row layout; select its destination schema explicitly. After import, run PostgreSQL `VACUUM (ANALYZE)` on the target tables using the target schema's search path before measuring recognition performance. A production switch still needs a separately approved final snapshot, recognition comparison and rollback/reconciliation plan. Do not resume writes on both copies.
 
-The [database migration guide](database-migration.md) covers both directions. The reverse exporter produces a new, checked SQLite schema 17 file containing the current PostgreSQL collection, including later changes, while all PostgreSQL API/worker roles are stopped. It never merges or overwrites databases.
+The [database migration guide](database-migration.md) covers both directions. The reverse exporter produces a new, checked SQLite schema 18 file containing the current PostgreSQL collection, including later changes, while all PostgreSQL API/worker roles are stopped. It never merges or overwrites databases.
 
 An isolated [full-collection runtime and restore rehearsal](../benchmarks.md#full-collection-runtime-and-restore-rehearsal) has passed on the local setup. It validated import, sampled recognition parity, real API/worker subprocesses, worker recovery, synthetic housekeeping and complete dump/restore content checks without switching the live installation. PostgreSQL still used about 2.22 times the occupied SQLite space, before WAL and backups. Repeat the rehearsal on the intended destination before treating those local timings as deployment expectations.
 
@@ -112,13 +113,13 @@ Independent versions describe different contracts:
 
 | Version | Current value | When it changes |
 | --- | --- | --- |
-| SQLite schema (`PRAGMA user_version`, `DB_SCHEMA_VERSION`) | 17 | SQLite layout, document encoding or verification compatibility needs a migration |
+| SQLite schema (`PRAGMA user_version`, `DB_SCHEMA_VERSION`) | 18 | SQLite layout, document encoding or verification compatibility needs a migration |
 | PostgreSQL schema (`migration_info.format_version`) | 5 (row), 6 (postings) | PostgreSQL layout or verification compatibility needs a migration; independent of SQLite's version |
 | HTTP API major version | `/api/v1` | An incompatible request/response contract requires a new API major version |
 | Fingerprint format (`format_id`) | v1 and v2 supported | Acoustic parameters or coverage semantics change |
 | Landmark encoding (`fingerprints_encoding`) | `sha1-80-offset-delta-v1` or legacy JSON | Lossless landmark representation changes |
 
-DB version 0 denotes the original unversioned databases, with or without the publication-readiness column. New installations create schema 17 directly.
+DB version 0 denotes the original unversioned databases, with or without the publication-readiness column. New installations create schema 18 directly.
 
 | SQLite migration | Change |
 | --- | --- |
@@ -139,6 +140,7 @@ DB version 0 denotes the original unversioned databases, with or without the pub
 | 15 | Protects broader metadata-verification semantics from older binaries without changing existing verification decisions. |
 | 16 | Stores the SQLite reference/hash reverse index as checksummed, delta-coded blocks. Before the old table is dropped, the upgrade compares it with all postings, checks its foreign keys and verifies every converted pair; a differing old index is rebuilt from the postings. Postings, the `landmarks` view and recognition are unchanged. The upgrade scans the collection and performs indexed checks for every distinct posting pair; allow substantial downtime and space for the backup and WAL. Rebuilding an inconsistent index also needs temporary sorting space. |
 | 17 | Converts existing SQLite postings into verified, checksummed blocks and uses a durable row buffer for new postings, compacted by the worker. It also schedules previously optimized documents for a gradual level-6 compression recheck. The offline upgrade needs space for the backup, old and new posting layouts and WAL; see the [migration guide](database-migration.md). |
+| 18 | Converts eligible retained documents to checksummed dictionary-backed storage in one verified offline pass. Reference dependencies and transactional materialization protect documents during cleanup. Legacy or unsuitable documents remain readable and unchanged. Postings, acoustic data and recognition are unchanged. |
 
 Before upgrading an existing database, startup creates a consistent SQLite backup beside it named `<database>.pre-v<old-version>-<timestamp>.bak` and logs its path. The backup includes committed WAL data, is private to the file owner and is not automatically deleted. Allow space for this full backup, the replacement tables and the migration WAL. The schema 8 landmark index also requires substantial additional disk space, including temporary space during construction; its size depends on the collection. Large collections can take time to upgrade; do not start a second server process. All migration steps and version changes commit together. A failed migration rolls back and stops startup with an error instead of resetting the collection. Invalid hashes, orphaned landmarks, unknown layouts and newer unsupported schema versions are refused rather than discarded or guessed.
 

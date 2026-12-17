@@ -8,7 +8,11 @@ import httpx
 import pytest
 import test_server
 from audio_fingerprint.codec import ENCODING_ID, decode_document, encode_document
-from test_metadata_gate import document, use_legacy_landmark_layout
+from test_metadata_gate import (
+    document,
+    use_legacy_landmark_layout,
+    use_schema_seventeen_document_layout,
+)
 from test_server import UPLOAD, canonical
 
 import fingerprint_server.core.api as api_module
@@ -49,6 +53,7 @@ def test_existing_documents_are_compacted_without_changing_ids(tmp_path: Path) -
     store.submit(identifier, body.decode(), 10)
     store.finish(identifier, "reference", payload["metadata"], [("0" * 20, 0)])
     with store.connect() as db:
+        use_schema_seventeen_document_layout(db)
         db.execute("DROP INDEX references_recording")
         db.execute("ALTER TABLE reference_tracks DROP COLUMN recording_key")
         db.execute("ALTER TABLE reference_tracks DROP COLUMN verification_version")

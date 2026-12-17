@@ -110,7 +110,9 @@ def source_rows(source: sqlite3.Connection, name: str) -> Iterable[tuple]:
     rows = source.execute(f'SELECT {fields} FROM "{name}" ORDER BY {spec["source_order"]}')
     if not compressed:
         return rows
-    return ((row[0], restore_document(row[1], row[-2], row[-1]), *row[2:-2]) for row in rows)
+    return (
+        (row[0], restore_document(row[1], row[-2], row[-1], db=source), *row[2:-2]) for row in rows
+    )
 
 
 def copy_small_table(source: sqlite3.Connection, target: psycopg.Connection, name: str) -> int:

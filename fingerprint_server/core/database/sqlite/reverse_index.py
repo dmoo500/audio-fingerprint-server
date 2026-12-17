@@ -18,6 +18,7 @@ DIGEST_BYTES = 8
 MAX_PAYLOAD = 1 + BLOCK_SIZE * 9 + DIGEST_BYTES
 _KEY = struct.Struct(">qqqq")
 _PERSON = b"ma-fp-reverse"
+# The reverse index lets cleanup find a reference's hashes without scanning all postings.
 REFERENCE_BLOCKS_TABLE = f"""
 CREATE TABLE landmark_reference_blocks (
     reference_id INTEGER NOT NULL REFERENCES reference_tracks(id),

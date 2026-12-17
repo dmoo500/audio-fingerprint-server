@@ -85,6 +85,7 @@ This is a recognition index with a durable ingestion queue, not a full music-lib
 | `landmark_reference_blocks` (SQLite) | Per reference, the sorted distinct hash IDs in checksummed, delta-coded blocks of up to 384 IDs | Find all postings for a reference without repeating each offset; not used by recognition |
 | `landmarks` (PostgreSQL) | Ten-byte hash, internal reference ID and offset | Searchable index in the row layout; SQLite exposes a read-only view of blocks and buffer |
 | `submission_metadata` (SQLite) | Derived, searchable submission fields | Admin filtering and sorting without restoring full documents |
+| `submission_document_references` (SQLite) | A dictionary-backed document's internal reference dependency | Keep borrowed hash IDs valid until the document is deleted or made self-contained |
 | `enrichment_cache` | Versioned endpoint and identifier key, lookup result JSON and expiry | Cache metadata lookup results; normally empty when enrichment is disabled |
 | `service_state` | Configuration transition markers | Keep enable and disable transitions durable and idempotent |
 
@@ -144,6 +145,8 @@ erDiagram
 ```
 
 SQLite schema 17 stores new postings in the row buffer and gradually compacts them into checksummed blocks of up to 256 postings per hash. Recognition and deletion read both; the read-only `landmarks` view reconstructs their rows but cannot validate block checksums. The separate reverse index stores each reference's distinct hash IDs in checksummed blocks of up to 384 IDs. Damaged or inconsistent reverse blocks stop deletion rather than silently removing data. See the [migration guide](operations/database-migration.md) for compaction and recovery details.
+
+Schema 18 additionally stores eligible submission documents using dictionary IDs and their complete original offset deltas. A checksum covers the original JSON, not just its compressed representation. Reference deletion first makes dependent documents self-contained within the deletion transaction. The configurable, bounded hash cache accelerates reconstruction but is not a source of truth: misses use SQLite, and dictionary deletions or changes invalidate cached generations. No recognition hashes, offsets or time ranges are removed.
 
 PostgreSQL's default row layout has a reference foreign key and hash-first primary key; an optional experimental layout stores bounded posting arrays. Both backends retain complete ten-byte hashes. The submission link uses the public acoustic key rather than the internal integer ID. PostgreSQL uses bigint reference IDs and an explicit `queue_order` instead of SQLite's rowid FIFO tie-breaker. Its `migration_info` records format and import provenance; transient ownership and heartbeat values use `service_state`.
 

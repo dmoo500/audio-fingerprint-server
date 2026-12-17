@@ -52,6 +52,7 @@ CREATE INDEX landmarks_reference ON landmarks(reference_id);
 
 def use_legacy_landmark_layout(db: sqlite3.Connection) -> None:
     """Recreate the pre-schema-11 landmark layout in a test fixture."""
+    use_schema_seventeen_document_layout(db)
     for name in ("submission_document_insert_guard", "submission_document_update_guard"):
         db.execute(f"DROP TRIGGER IF EXISTS {name}")
     columns = {row[1] for row in db.execute("PRAGMA table_info(submissions)")}
@@ -98,6 +99,7 @@ def use_schema_fifteen_reverse_layout(db: sqlite3.Connection) -> None:
 
 def use_schema_sixteen_posting_layout(db: sqlite3.Connection) -> None:
     """Recreate the row-based schema-16 posting layout in a test fixture."""
+    use_schema_seventeen_document_layout(db)
     if not db.execute(
         "SELECT 1 FROM sqlite_master WHERE name='landmark_posting_blocks'"
     ).fetchone():
@@ -117,6 +119,32 @@ def use_schema_sixteen_posting_layout(db: sqlite3.Connection) -> None:
         "CREATE VIEW landmarks AS SELECT h.hash,p.reference_id,p.offset "
         "FROM landmark_hashes h CROSS JOIN landmark_postings p ON p.hash_id=h.id"
     )
+
+
+def use_schema_seventeen_document_layout(db: sqlite3.Connection) -> None:
+    """Recreate independent document storage before schema 18 in migration fixtures."""
+    exists = db.execute(
+        "SELECT 1 FROM sqlite_master WHERE name='submission_document_references'"
+    ).fetchone()
+    if not exists:
+        return
+    from fingerprint_server.core.database.sqlite.dictionary_documents import (
+        GENERATION_KEY,
+        materialize_reference_documents,
+    )
+
+    for (reference,) in db.execute(
+        "SELECT DISTINCT reference_id FROM submission_document_references"
+    ).fetchall():
+        materialize_reference_documents(db, reference)
+    for name in (
+        "submission_document_dependency_update",
+        "document_dictionary_delete",
+        "document_dictionary_update",
+    ):
+        db.execute(f"DROP TRIGGER {name}")
+    db.execute("DROP TABLE submission_document_references")
+    db.execute("DELETE FROM service_state WHERE key=?", (GENERATION_KEY,))
 
 
 def metadata() -> dict[str, Any]:

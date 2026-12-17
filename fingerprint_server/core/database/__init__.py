@@ -33,4 +33,5 @@ def create_store(settings: Settings) -> Storage:
         settings.pending_max_rechecks,
         settings.pending_recheck_days,
         settings.background_recheck_queue_window,
+        document_cache_mib=settings.sqlite_document_cache_mib,
     )

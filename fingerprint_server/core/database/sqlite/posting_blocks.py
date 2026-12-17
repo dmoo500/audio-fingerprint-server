@@ -26,6 +26,7 @@ CREATE TABLE landmark_postings (
     offset INTEGER NOT NULL, PRIMARY KEY(hash_id, reference_id, offset)
 ) WITHOUT ROWID
 """
+# Checksummed blocks keep postings compact and detect damage before matching.
 POSTING_BLOCKS_TABLE = f"""
 CREATE TABLE landmark_posting_blocks (
     hash_id INTEGER NOT NULL REFERENCES landmark_hashes(id),

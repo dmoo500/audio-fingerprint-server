@@ -47,6 +47,8 @@ class StoreQueueMixin(SQLiteHousekeepingMixin, SQLiteDocumentMixin, Protocol):
                     result["document"],
                     result.pop("document_compressed"),
                     result.pop("document_bytes"),
+                    db=db,
+                    cache=self.document_cache,
                 )
                 result.pop("document_chars")
                 result.pop("document_optimized")
@@ -132,7 +134,11 @@ class StoreQueueMixin(SQLiteHousekeepingMixin, SQLiteDocumentMixin, Protocol):
             )
             result = dict(row)
             result["document"] = restore_document(
-                result["document"], result.pop("document_compressed"), result.pop("document_bytes")
+                result["document"],
+                result.pop("document_compressed"),
+                result.pop("document_bytes"),
+                db=db,
+                cache=self.document_cache,
             )
             result.pop("document_chars")
             result.pop("document_optimized")

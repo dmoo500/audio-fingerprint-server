@@ -36,6 +36,7 @@ from fingerprint_server.core.database.logic import (
 from fingerprint_server.core.database.metrics import initialize_metrics, searchable_recordings
 from fingerprint_server.core.database.notifications import notify_sqlite, track_changes
 from fingerprint_server.core.database.review_schema import REVIEW_TABLE
+from fingerprint_server.core.database.sqlite.dictionary_documents import DocumentHashCache
 from fingerprint_server.core.database.sqlite.migrations import (
     METADATA_VERIFICATION_VERSION,
     initialize_database,
@@ -79,6 +80,7 @@ class Store(StoreQueueMixin):
         pending_max_rechecks: int = 3,
         pending_recheck_days: int = MUSICBRAINZ_CACHE_TTL_DAYS,
         background_recheck_queue_window: int = 2,
+        document_cache_mib: int = 256,
     ) -> None:
         self.path = path
         self.musicbrainz_enabled = musicbrainz_enabled
@@ -86,6 +88,7 @@ class Store(StoreQueueMixin):
         self.pending_max_rechecks = pending_max_rechecks
         self.pending_recheck_days = pending_recheck_days
         self.background_recheck_queue_window = background_recheck_queue_window
+        self.document_cache = DocumentHashCache(path, document_cache_mib)
 
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:
@@ -256,6 +259,8 @@ class Store(StoreQueueMixin):
                     f"WHERE state={SubmissionState.QUEUED.value} "
                     "AND background_kind=1"
                 )
+        with self.connect() as db:
+            self.document_cache.warm(db)
 
     def searchable_recordings(self) -> int:
         """Return the number of searchable logical recordings."""

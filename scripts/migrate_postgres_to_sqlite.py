@@ -37,6 +37,9 @@ from fingerprint_server.core.database.postgres.schema import (
     SQLITE_SCHEMA_VERSION,
     TABLES,
 )
+from fingerprint_server.core.database.sqlite.dictionary_documents import (
+    install_dictionary_documents,
+)
 from fingerprint_server.core.database.sqlite.documents import DOCUMENT_GUARDS
 from fingerprint_server.core.database.sqlite.landmarks import insert_landmarks
 from fingerprint_server.core.database.sqlite.metadata import install_projection
@@ -267,6 +270,7 @@ def export_sqlite(db: psycopg.Connection, schema: str, destination: Path) -> dic
                     counts[name] = copy_metadata(db, target, name)
                     LOGGER.info("Verified %s: %s rows", name, counts[name])
                 install_projection(target)
+                install_dictionary_documents(target)
                 for statement in DOCUMENT_GUARDS:
                     target.execute(statement)
                 for name in extensions:

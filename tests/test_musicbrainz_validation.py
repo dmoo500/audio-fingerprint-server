@@ -715,6 +715,9 @@ def test_version_three_wal_backup_includes_committed_rows(tmp_path: Path) -> Non
     store = Store(path)
     store.initialize()
     with sqlite3.connect(path) as connection:
+        from test_metadata_gate import use_schema_seventeen_document_layout
+
+        use_schema_seventeen_document_layout(connection)
         connection.execute("PRAGMA wal_autocheckpoint=0")
         connection.execute("DROP INDEX references_recording")
         connection.execute("ALTER TABLE reference_tracks DROP COLUMN recording_key")

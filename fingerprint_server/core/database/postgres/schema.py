@@ -15,7 +15,7 @@ from fingerprint_server.core.database.review_schema import REVIEW_TABLE
 LEGACY_FORMAT_VERSION = 1
 PREVIOUS_FORMAT_VERSION = 3
 FORMAT_VERSION = 5
-SQLITE_SCHEMA_VERSION = 17
+SQLITE_SCHEMA_VERSION = 18
 
 
 class TableSpec(TypedDict):

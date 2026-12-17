@@ -50,6 +50,7 @@ class SQLiteHousekeepingMixin(Protocol):
                                     row["document"],
                                     row["document_compressed"],
                                     row["document_bytes"],
+                                    db=db,
                                 )
                             )
                         )

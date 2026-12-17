@@ -26,6 +26,7 @@ These are historical measurements, not a capacity forecast. Results depend on th
 | 15 | Verification compatibility guard | Not measured | No change to existing verification decisions; no isolated size comparison |
 | 16 | Compressed reverse index | 24,947,208,192 → 19,000,152,064 occupied bytes (−23.84%) | Isolated schema-13 backup clone, not a production before/after comparison |
 | 17 | Posting blocks with a write buffer; recheck documents with stronger compression | 18,473.52 → 11,002.93 MiB (−40.44%) | Same deployed collection, stopped before and after migration; background recompression not included |
+| 18 | Dictionary-backed lossless documents with a bounded RAM cache | 12,217.41 → 8,095.28 MiB (−33.74%) | Same stopped production collection, migrated locally and checksum-verified after upload; no `VACUUM` |
 
 Schema 2 retains public reference keys, hashes and offsets. Schemas 11 and 13 retain all hashes, reference links and offsets: neither removes fingerprints nor merges recordings. Schema 12 and 14 document compression is lossless and happens gradually in the background. See the [migration guide](../operations/database-migration.md) before upgrading.
 
@@ -89,6 +90,43 @@ The earlier migration's pair fingerprint could miss a permutation of association
 | Full-size publishing and concurrent recognition | Three references with 80,322–110,194 fingerprints retained identical candidate streams and rankings; readers saw consistent before/after states. A six-pair repeat for one reference included a 242 ms slower run, with several seconds of I/O variation; a per-operation 100 ms limit is **not proven**. |
 | Backup and recovery | The automatic backup and a deliberately failed upgrade took 72 seconds; rollback stayed on schema 13. The 30,503,456,768-byte backup passed `quick_check`, and SQLite backup-API restore took 44 seconds. Source, backup and restore matched from byte 100 onward and had identical schemas. |
 
+## Full schema 18 rehearsal
+
+On 2026-12-16, a private copy of the 2026-12-14 schema-17 backup was migrated offline. It contained 9,455 references, 9,562 submission documents and 24,295,232 dictionary hashes. All 9,430 linked documents were converted; the other 132 retained self-contained storage. No hashes, offsets or time ranges were removed.
+
+| Measurement | Result |
+| --- | --- |
+| Occupied SQLite pages | 11,868,819,456 → 7,752,605,696 bytes: 3.83 GiB saved (34.68%) |
+| Stored document payload | 6,522,653,971 → 2,405,964,131 bytes: 63.11% smaller |
+| Physical main file | Unchanged at 11,904,507,904 bytes; no `VACUUM` |
+| Offline migration | 3,802.47 seconds (about 63.4 minutes), excluding the independent post-migration comparison |
+| Final-runtime cache | 267,247,563 retained bytes (254.87 MiB) within the configured 256 MiB budget; initial load 14.34 seconds |
+| Cached document restoration | Median 6.29 ms, p95 10.53 ms, maximum 193.97 ms across all 9,430 converted documents |
+| Previous self-contained restoration | Median 2.30 ms for those same documents |
+| SQL fallback without the cache | Median 629.59 ms across 18 evenly spaced converted documents |
+
+Every restored document matched the original JSON byte-for-byte, including a second full pass using the final runtime decoder and schema validator. All non-storage submission fields, pre-existing service-state values and the other original tables matched; this included all 24,295,232 dictionary rows, 1,475,104 reverse-index blocks, 25,266,082 posting blocks and 5,212,436 buffered postings. SQLite `integrity_check` and `foreign_key_check` passed, and the original backup's file checksum was unchanged.
+
+Twelve approximately three-second landmark queries derived from stored documents produced identical recognition results before and after migration; all twelve returned matches, with no empty results or candidate-limit failures. These are stored-landmark checks, not microphone recordings or an end-to-end accuracy evaluation.
+
+Timings are local shared-machine observations, not production latency or downtime guarantees. The retained cache budget excludes temporary decoding arrays, SQLite caches and other process memory. Disabling it or missing its cached ID range requires slower SQL lookups; dictionary invalidation can require another cache load. Freed database pages remain reusable inside the unchanged main file. No production service or growth snapshot was changed; a later rollout still requires measured growth points immediately before and after migration.
+
+### Production rollout on 2026-12-16
+
+All collection accessors were stopped before checkpointing and backing up the production database. The verified backup was downloaded, a separate copy migrated locally, and the migrated file uploaded with a matching SHA-256 checksum before atomic replacement and service activation. Both local database files were retained.
+
+| Measurement | Result |
+| --- | --- |
+| Same production collection | 10,136 references, 10,541 documents and 702,336,776 landmarks before and after |
+| Occupied SQLite pages | 12,810,883,072 → 8,488,513,536 bytes: 4.03 GiB saved (33.74%) |
+| Stored document payload | 7,083,399,949 → 2,760,553,621 bytes (61.03% smaller) |
+| Local migration | 4,130.14 seconds (68.8 minutes), excluding transfers and independent post-migration verification |
+| Production cache configuration | 512 MiB ceiling; current dictionary retained 273,149,382 bytes (260.50 MiB) |
+| Local cached restoration | Median 6.20 ms and p95 10.12 ms across 10,149 converted documents; cache load 12.07 seconds |
+| Physical main file | Unchanged at 13,028,265,984 bytes; no `VACUUM` |
+
+All 10,541 original documents were byte-identical, all pre-existing tables and service-state values matched, and SQLite integrity and foreign-key checks passed. Twelve stored-landmark recognition queries returned identical matches with no empty results or candidate-limit failures. After activation, core health and authenticated API access, the landmark endpoint, admin login/overview/logout, recognition assets and twelve consecutive gateway health requests passed. These checks do not measure microphone accuracy or production recognition latency. Growth points 20 and 21 record the stopped before/after collection, not later background activity; local migration timings are not downtime guarantees.
+
 ## Deployed SQLite storage snapshots
 
 The charts show **occupied SQLite pages**, all stored references (including unpublished ones), and landmarks. Each series has its own vertical scale; points are equally spaced and are not a time axis. Dashed vertical lines mark schema changes between observations, not their exact time. Hollow markers indicate an estimated size or a file-size-only point, not measured occupied pages.
@@ -97,7 +135,9 @@ The charts show **occupied SQLite pages**, all stored references (including unpu
 
 ![SQLite DB Growth snapshots 11–20: occupied space, stored references, and stored landmarks](../sqlite-db-growth-11-20.svg)
 
-The before/after panels use the separate tests in the schema table. Schema 13 compares the same deployed collection offline; schema 16 compares production snapshots before migration and just after startup, with matching reference and landmark counts but possible background metadata writes. Schema 17 compares the same stopped production collection before and after migration, before background document recompression. Ordinary growth between other snapshots must not be attributed to an upgrade.
+![SQLite DB Growth snapshots 21–30: occupied space, stored references, and stored landmarks](../sqlite-db-growth-21-30.svg)
+
+The before/after panels use the separate tests in the schema table. Schema 13 compares the same deployed collection offline; schema 16 compares production snapshots before migration and just after startup, with matching reference and landmark counts but possible background metadata writes. Schemas 17 and 18 compare the same stopped production collection before and after migration; schema 18 was migrated locally and checksum-verified after upload. Ordinary growth between other snapshots must not be attributed to an upgrade.
 
 ### Reading the snapshots
 
@@ -119,6 +159,7 @@ Exact values and provenance for every point are in [`database-growth.json`](../d
 | 15 | Schema 15 after offline `VACUUM`; 21,211.57 MiB main file and 3.09 MiB WAL. The decrease from point 14 reflects the intervening `VACUUM`, not a measured schema 15 saving. |
 | 16–17 | Schema 15 immediately before and schema 16 immediately after migration: occupied pages decreased by 5,007.95 MiB (21.46%); both snapshots contain 8,981 references and 625,819,718 landmarks. The latter was taken after startup, so other background metadata writes cannot be excluded. No `VACUUM` was run. |
 | 18–19 | Stopped schema 16 before and schema 17 after migration: occupied pages decreased by 7,470.59 MiB (40.44%); both snapshots contain 9,121 references and 634,315,394 landmarks. The main file remained 24,278.48 MiB without `VACUUM`; document recompression had not started. |
+| 20–21 | Stopped schema 17 before and locally migrated schema 18 after migration: occupied pages decreased by 4,122.13 MiB (33.74%); both snapshots contain 10,136 references and 702,336,776 landmarks. The uploaded file was checksum-verified before activation. Main file unchanged at 13,028,265,984 bytes; no WAL or `VACUUM`. |
 
 The offline `VACUUM INTO` between points 14 and 15 reduced the main file from **29,090.36 to 21,211.55 MiB**. Both files passed `quick_check`; schemas, submission and reference data, submission projections and landmark counts were compared before activation. The original was later downloaded and verified locally before its server copy was removed to make room for the schema 16 backup.
 

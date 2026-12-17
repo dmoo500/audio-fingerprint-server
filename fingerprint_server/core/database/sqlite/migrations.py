@@ -14,6 +14,11 @@ from uuid import UUID
 from audio_fingerprint.codec import encode_document
 
 from fingerprint_server.core.database.codes import SubmissionState
+from fingerprint_server.core.database.sqlite.dictionary_documents import (
+    install_dictionary_documents,
+    migrate_dictionary_documents,
+    validate_dictionary_documents,
+)
 from fingerprint_server.core.database.sqlite.documents import (
     DOCUMENT_GUARDS,
     validate_document_columns,
@@ -37,7 +42,7 @@ from fingerprint_server.core.schemas import decode_submission, metadata_complete
 from fingerprint_server.core.settings import MUSICBRAINZ_CACHE_TTL_DAYS
 
 LOGGER = logging.getLogger(__name__)
-DB_SCHEMA_VERSION = 17
+DB_SCHEMA_VERSION = 18
 METADATA_VERIFICATION_VERSION = 1
 
 SCHEMA = f"""
@@ -134,6 +139,7 @@ def initialize_database(db: sqlite3.Connection, path: Path, *, create_backup: bo
                 if statement.strip():
                     db.execute(statement)
             install_projection(db)
+            install_dictionary_documents(db)
             db.execute(f"PRAGMA user_version={DB_SCHEMA_VERSION}")
         else:
             if version < 1:
@@ -197,6 +203,9 @@ def initialize_database(db: sqlite3.Connection, path: Path, *, create_backup: bo
                 migrate_posting_blocks(db)
                 db.execute("UPDATE submissions SET document_optimized=0 WHERE document_optimized=1")
                 db.execute("PRAGMA user_version=17")
+            if version < 18:
+                migrate_dictionary_documents(db)
+                db.execute("PRAGMA user_version=18")
         if empty or version < 12:
             for statement in DOCUMENT_GUARDS:
                 db.execute(statement)
@@ -253,6 +262,8 @@ def _validate_schema(db: sqlite3.Connection, version: int) -> bool:
         expected_tables.add("landmark_reference_blocks")
     if version >= 17:
         expected_tables.add("landmark_posting_blocks")
+    if version >= 18:
+        expected_tables.add("submission_document_references")
     if "artwork_requests" in tables:
         expected_tables.add("artwork_requests")
     expected_tables.update(
@@ -295,6 +306,8 @@ def _validate_schema(db: sqlite3.Connection, version: int) -> bool:
         types = {row[1]: row[2].upper() for row in db.execute("PRAGMA table_info(submissions)")}
         if types.get("document_optimized") != "INTEGER":
             raise RuntimeError("Unrecognized document optimization column")
+    if version >= 18:
+        validate_dictionary_documents(db)
     if version >= 9:
         triggers = {
             row[0]

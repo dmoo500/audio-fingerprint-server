@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1300" height="886" viewBox="0 0 1300 886" role="img" aria-labelledby="title description">
+<title id="title">SQLite DB Growth - snapshots 21-30</title>
+<desc id="description">21: 8,095.28 MiB, 10,136 stored references, 702,336,776 landmarks. Landmark labels are rounded to the nearest ten thousand; exact values are in this description and the point tooltips. Separately measured before-and-after comparisons use different scopes and include offline experiments; do not compare them with one another: Schema 18 - deployed local migration: 12,217.41 to 8,095.28 MiB.</desc>
+<rect width="1300" height="886" fill="#ffffff"/>
+<g font-family="sans-serif" fill="#222222">
+<text x="650" y="32" font-size="23" font-weight="bold" text-anchor="middle">SQLite DB Growth - snapshots 21-30</text>
+<text x="650" y="58" font-size="14" text-anchor="middle">Occupied pages; excludes WAL</text>
+<text x="650" y="82" font-size="13" text-anchor="middle">Each series has its own vertical scale; snapshots are not a capacity forecast</text>
+<path d="M300 600H1250" stroke="#dddddd"/>
+<path d="M300 360.0H1250" stroke="#dddddd"/>
+<path d="M300 120H1250" stroke="#dddddd"/>
+<text x="340.00" y="112" fill="#555555" font-size="12" text-anchor="middle">Schema 18</text>
+<text x="55" y="106" fill="#1769aa" font-size="13" text-anchor="middle">MiB</text>
+<text x="55" y="604" fill="#1769aa" font-size="12" text-anchor="middle">0</text>
+<text x="55" y="364.0" fill="#1769aa" font-size="12" text-anchor="middle">4,500</text>
+<text x="55" y="124" fill="#1769aa" font-size="12" text-anchor="middle">9,000</text>
+<circle cx="340.00" cy="168.25" r="5" fill="#1769aa" stroke="#1769aa" stroke-width="2"><title>21: 8,095.27734375</title></circle>
+<text x="300" y="710" fill="#1769aa" font-size="15" font-weight="bold">SQLite space (MiB)</text>
+<text x="300" y="734" font-size="14">21: 8,095.28</text>
+<text x="145" y="106" fill="#1b6d38" font-size="13" text-anchor="middle">References</text>
+<text x="145" y="604" fill="#1b6d38" font-size="12" text-anchor="middle">0</text>
+<text x="145" y="364.0" fill="#1b6d38" font-size="12" text-anchor="middle">10,000</text>
+<text x="145" y="124" fill="#1b6d38" font-size="12" text-anchor="middle">20,000</text>
+<circle cx="340.00" cy="356.74" r="5" fill="#1b6d38" stroke="#1b6d38" stroke-width="2"><title>21: 10,136</title></circle>
+<text x="490" y="710" fill="#1b6d38" font-size="15" font-weight="bold">Stored references</text>
+<text x="490" y="734" font-size="14">21: 10,136</text>
+<text x="245" y="106" fill="#b65c00" font-size="13" text-anchor="middle">Landmarks</text>
+<text x="245" y="604" fill="#b65c00" font-size="12" text-anchor="middle">0M</text>
+<text x="245" y="364.0" fill="#b65c00" font-size="12" text-anchor="middle">400M</text>
+<text x="245" y="124" fill="#b65c00" font-size="12" text-anchor="middle">800M</text>
+<circle cx="340.00" cy="178.60" r="5" fill="#b65c00" stroke="#b65c00" stroke-width="2"><title>21: 702,336,776</title></circle>
+<text x="670" y="710" fill="#b65c00" font-size="15" font-weight="bold">Stored landmarks (M)</text>
+<text x="670" y="734" font-size="14">21: ~702.34M</text>
+<text x="890" y="710" font-size="15" font-weight="bold">Measured before / after</text>
+<text x="890" y="728" font-size="12">Different scopes; offline tests are not production savings</text>
+<g class="storage-comparison"><title>Same stopped production collection: verified SQLite backup, local offline migration, full document/table comparison and checksum-verified upload before activation. All reference and landmark counts matched; no WAL or VACUUM.</title><text x="890" y="752" font-size="13">Schema 18 - deployed local migration</text><text x="890" y="769" font-size="13">12,217.41 to 8,095.28 MiB (-33.7%)</text></g>
+<text x="340.0" y="630" text-anchor="middle" font-size="13">21</text>
+<text x="575" y="665" font-size="13" text-anchor="middle">Measured snapshots; reference counts include unpublished references</text>
+</g></svg>

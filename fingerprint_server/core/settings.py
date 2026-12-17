@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="FP_", env_file=None, hide_input_in_errors=True)
 
     database: Path = Path("data/fingerprints.db")
+    sqlite_document_cache_mib: int = Field(default=256, ge=0)
     database_backend: Literal["sqlite", "postgres"] = "sqlite"
     postgres_dsn: SecretStr | None = None
     postgres_schema: str = Field(default="fingerprints", pattern=r"^[a-z][a-z0-9_]{0,62}$")

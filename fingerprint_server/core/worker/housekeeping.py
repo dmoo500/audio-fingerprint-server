@@ -294,7 +294,11 @@ class ReferenceHousekeeping:
                 try:
                     raw = (
                         restore_document(
-                            row["document"], row["document_compressed"], row["document_bytes"]
+                            row["document"],
+                            row["document_compressed"],
+                            row["document_bytes"],
+                            db=db,
+                            cache=self.store.document_cache,
                         )
                         if isinstance(self.store, Store)
                         else row["document"]
@@ -336,7 +340,11 @@ class ReferenceHousekeeping:
             try:
                 raw = (
                     restore_document(
-                        row["document"], row["document_compressed"], row["document_bytes"]
+                        row["document"],
+                        row["document_compressed"],
+                        row["document_bytes"],
+                        db=db,
+                        cache=self.store.document_cache,
                     )
                     if isinstance(self.store, Store)
                     else row["document"]
