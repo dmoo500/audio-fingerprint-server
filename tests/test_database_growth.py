@@ -39,7 +39,7 @@ def test_sqlite_groups_keep_estimates_and_schema_context() -> None:
     root = Path(__file__).resolve().parents[1]
     split = runpy.run_path(str(root / "scripts" / "render_database_growth.py"))["split_sqlite"]
     chart = json.loads((root / "docs" / "database-growth.json").read_text())["sqlite"]
-    first, second = split(chart)
+    first, second, third = split(chart)
     assert [point["label"] for point in first["snapshots"]][-3:] == ["10B", "10", "10E"]
     assert [point["label"] for point in second["snapshots"]] == [
         "11",
@@ -51,18 +51,61 @@ def test_sqlite_groups_keep_estimates_and_schema_context() -> None:
         "17",
         "18",
         "19",
+        "20",
     ]
     assert second["initial_schema"] == "Schema 12"
     assert [item["point"] for item in first["estimates"]] == ["7", "10"]
     assert [item["point"] for item in second["comparisons"]] == ["12", "14", "17", "19"]
-    later = {
-        **chart,
-        "snapshots": [
-            *chart["snapshots"],
-            *({**chart["snapshots"][-1], "label": str(number)} for number in range(20, 22)),
+    assert [point["label"] for point in third["snapshots"]] == ["20", "21"]
+    assert third["snapshots"][0] == second["snapshots"][-1]
+    assert third["initial_schema"] == "Schema 17"
+    assert third["output"] == "sqlite-db-growth-21-30.svg"
+    svg = ElementTree.fromstring(
+        runpy.run_path(str(root / "scripts" / "render_database_growth.py"))["render"](third)
+    )
+    namespace = "{http://www.w3.org/2000/svg}"
+    marker = svg.find(f".//{namespace}path[@class='schema-change']")
+    assert marker is not None
+    assert marker.find(f"{namespace}title").text == "Schema 18: between snapshots 20 and 21"
+
+
+def test_equal_values_have_equal_heights_across_sqlite_groups() -> None:
+    root = Path(__file__).resolve().parents[1]
+    functions = runpy.run_path(str(root / "scripts" / "render_database_growth.py"))
+    original = json.loads((root / "docs" / "database-growth.json").read_text())["sqlite"]
+    point = {
+        "size_mib": 100,
+        "references": 50,
+        "landmarks": 5_000_000,
+        "source": "Controlled scale comparison",
+    }
+    snapshots = [{**point, "label": str(index)} for index in range(1, 12)]
+    snapshots[1].update(size_mib=200, references=500, landmarks=50_000_000)
+    chart = {
+        **original,
+        "snapshots": snapshots,
+        "schema_changes": [],
+        "estimates": [],
+        "comparisons": [
+            {
+                "label": "Controlled comparison",
+                "point": "2",
+                "before_mib": 210,
+                "after_mib": 200,
+                "source": "Controlled scale comparison",
+            }
         ],
     }
-    assert split(later)[2]["output"] == "sqlite-db-growth-21-30.svg"
+    groups = functions["split_sqlite"](chart)
+    namespace = "{http://www.w3.org/2000/svg}"
+    circles = [
+        ElementTree.fromstring(functions["render"](group)).findall(f".//{namespace}circle")
+        for group in groups
+    ]
+    for series in range(3):
+        before = circles[0][series * len(groups[0]["snapshots"])]
+        after = circles[1][series * len(groups[1]["snapshots"])]
+        assert before.attrib["cy"] == after.attrib["cy"]
 
 
 def test_schema_markers_identify_snapshot_intervals() -> None:

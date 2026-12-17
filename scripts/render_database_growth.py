@@ -12,9 +12,19 @@ def split_sqlite(chart: dict) -> list[dict]:
     """Split SQLite snapshots into groups of ten measured points."""
     snapshots = chart["snapshots"]
     measured = [point for point in snapshots if point.get("size_basis") != "estimate"]
+    scale_maxima = {
+        key: max(point[key] for point in snapshots)
+        for key in ("size_mib", "references", "landmarks")
+    }
     groups = []
     for offset in range(0, len(measured), 10):
         labels = {point["label"] for point in measured[offset : offset + 10]}
+        context_label = None
+        if offset:
+            previous_label = measured[offset - 1]["label"]
+            if any(change["after"] == previous_label for change in chart.get("schema_changes", [])):
+                context_label = previous_label
+                labels.add(previous_label)
         points = [
             point
             for point in snapshots
@@ -33,6 +43,8 @@ def split_sqlite(chart: dict) -> list[dict]:
         if any(point.get("size_basis") == "file" for point in points):
             details.append("snapshot 5 is file size")
         details.append("excludes WAL")
+        if context_label is not None:
+            details.append(f"snapshot {context_label} repeated for pre-migration context")
         group = {
             **chart,
             "title": f"{chart['title']} - snapshots {offset + 1}-{offset + 10}",
@@ -42,6 +54,7 @@ def split_sqlite(chart: dict) -> list[dict]:
             else f"sqlite-db-growth-{offset + 1}-{offset + 10}.svg",
             "initial_schema": initial_schema,
             "snapshots": points,
+            "scale_maxima": scale_maxima,
             "schema_changes": [
                 change
                 for change in chart.get("schema_changes", [])
@@ -80,6 +93,9 @@ def render(chart: dict) -> str:
     else:
         height = max(480, 200 + len(snapshots) * 100)
         bottom = height - 90
+        if "scale_maxima" in chart:
+            bottom = 600
+            height = max(height, bottom + 90)
         graph_right = 850
         x_span = 480
     xs = [340 + index * x_span / max(1, len(snapshots) - 1) for index in range(len(snapshots))]
@@ -135,7 +151,9 @@ def render(chart: dict) -> str:
         f'<text x="650" y="58" font-size="14" text-anchor="middle">'
         f"{escape(chart['subtitle'])}</text>",
         '<text x="650" y="82" font-size="13" text-anchor="middle">'
-        "Each series has its own vertical scale; snapshots are not a capacity forecast</text>",
+        "Each series has its own vertical scale"
+        + ("; shared across SQLite groups" if "scale_maxima" in chart else "")
+        + "; snapshots are not a capacity forecast</text>",
     ]
     for fraction in (0, 0.5, 1):
         y = bottom - fraction * (bottom - top)
@@ -163,7 +181,7 @@ def render(chart: dict) -> str:
             f'text-anchor="middle">{escape(change["label"])}</text>'
         )
     for index, ((key, unit, label), color) in enumerate(zip(series, colors, strict=True)):
-        maximum = max(point[key] for point in snapshots)
+        maximum = chart.get("scale_maxima", {}).get(key, max(point[key] for point in snapshots))
         quantum = 10 ** math.floor(math.log10(maximum))
         ceiling = math.ceil(maximum / quantum) * quantum
         if key == "size_mib":

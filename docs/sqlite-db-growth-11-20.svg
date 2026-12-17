@@ -5,7 +5,7 @@
 <g font-family="sans-serif" fill="#222222">
 <text x="650" y="32" font-size="23" font-weight="bold" text-anchor="middle">SQLite DB Growth - snapshots 11-20</text>
 <text x="650" y="58" font-size="14" text-anchor="middle">Occupied pages; excludes WAL</text>
-<text x="650" y="82" font-size="13" text-anchor="middle">Each series has its own vertical scale; snapshots are not a capacity forecast</text>
+<text x="650" y="82" font-size="13" text-anchor="middle">Each series has its own vertical scale; shared across SQLite groups; snapshots are not a capacity forecast</text>
 <path d="M300 600H1250" stroke="#dddddd"/>
 <path d="M300 360.0H1250" stroke="#dddddd"/>
 <path d="M300 120H1250" stroke="#dddddd"/>

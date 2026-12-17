@@ -129,7 +129,9 @@ All 10,541 original documents were byte-identical, all pre-existing tables and s
 
 ## Deployed SQLite storage snapshots
 
-The charts show **occupied SQLite pages**, all stored references (including unpublished ones), and landmarks. Each series has its own vertical scale; points are equally spaced and are not a time axis. Dashed vertical lines mark schema changes between observations, not their exact time. Hollow markers indicate an estimated size or a file-size-only point, not measured occupied pages.
+The charts show **occupied SQLite pages**, all stored references (including unpublished ones), and landmarks. Each series has its own vertical scale, shared across all SQLite chart groups so equal values have equal heights. Points are equally spaced and are not a time axis. Dashed vertical lines mark schema changes between observations, not their exact time. Hollow markers indicate an estimated size or a file-size-only point, not measured occupied pages.
+
+When a schema change falls at a chart-group boundary, the next chart repeats the preceding measured snapshot for comparison without renumbering or recording another measurement. The 21–30 chart therefore starts with snapshot 20 (schema 17), followed by snapshot 21 (schema 18).
 
 ![SQLite DB Growth snapshots 1–10: occupied space, stored references, and stored landmarks](../sqlite-db-growth.svg)
 
