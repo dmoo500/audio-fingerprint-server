@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="628" viewBox="0 0 960 628" fill="#edf3ff" role="img" aria-labelledby="title description">
+  <title id="title">Pending: bounded retries, durable progress</title>
+  <desc id="description">Illustrative default automatic lifecycle: a pending submission is eligible after seven days for each additional completed check. The third completed unresolved recheck deletes the submission, not its reference or landmarks. Any successful check publishes normally. Cooldowns, missing required fields and retained-metadata conflicts defer without spending completed rechecks; definitive retained-identity conflicts may be deleted earlier. Manual operator passes ignore deadlines and never delete or spend completed rechecks. Counts and deadlines survive restarts. The background window of two is admission capacity, not parallelism.</desc>
+  <defs>
+    <linearGradient id="background" x2="1" y2="1"><stop stop-color="#101b35"/><stop offset="1" stop-color="#172740"/></linearGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M32 0H0V32" fill="none" stroke="#a5b4fc" stroke-opacity=".04"/></pattern>
+    <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="m0 0 8 4-8 4" fill="#93b4d0"/></marker>
+    <style>
+      text { font-family: system-ui, -apple-system, sans-serif; }
+      .heading { font-size: 30px; font-weight: 700; }
+      .body { font-size: 16px; fill: #bdcbe1; }
+      .card-title { font-size: 20px; font-weight: 650; }
+      .step-title { font-size: 18px; font-weight: 650; }
+      .step { font-size: 13px; font-weight: 650; letter-spacing: 1px; }
+      .route { fill: none; stroke: #93b4d0; stroke-width: 2; marker-end: url(#arrow); }
+    </style>
+  </defs>
+  <rect width="960" height="628" rx="24" fill="url(#background)"/>
+  <rect width="960" height="628" rx="24" fill="url(#grid)"/>
+  <rect x="32" y="30" width="5" height="58" rx="2" fill="#fbbf24"/>
+  <text x="52" y="55" class="heading">Pending: bounded retries, durable progress</text>
+  <text x="52" y="83" class="body">Automatic path below: default seven-day spacing, three completed negative rechecks.</text>
+  <path class="route" d="M232 216H264"/>
+  <path class="route" d="M464 216H496"/>
+  <path class="route" d="M696 216H728"/>
+  <rect x="32" y="138" width="200" height="156" rx="16" fill="#3a3040" stroke="#fbbf24"/>
+  <text x="52" y="168" class="step" fill="#fcd34d">00 / INITIAL PENDING</text>
+  <text x="52" y="201" class="step-title">Retain submission</text>
+  <text x="52" y="230" class="body">Set next deadline</text>
+  <text x="52" y="255" class="body">No reference deletion</text>
+  <rect x="264" y="138" width="200" height="156" rx="16" fill="#1b3044" stroke="#67e8f9"/>
+  <text x="284" y="168" class="step" fill="#67e8f9">01 / AFTER 7 DAYS</text>
+  <text x="284" y="201" class="step-title">Still unresolved</text>
+  <text x="284" y="230" class="body">1 completed recheck</text>
+  <text x="284" y="255" class="body">Set next deadline</text>
+  <rect x="496" y="138" width="200" height="156" rx="16" fill="#252f49" stroke="#a5b4fc"/>
+  <text x="516" y="168" class="step" fill="#c4b5fd">02 / 7 DAYS LATER</text>
+  <text x="516" y="201" class="step-title">Still unresolved</text>
+  <text x="516" y="230" class="body">2 completed rechecks</text>
+  <text x="516" y="255" class="body">Set next deadline</text>
+  <rect x="728" y="138" width="200" height="156" rx="16" fill="#412c40" stroke="#fda4af"/>
+  <text x="748" y="168" class="step" fill="#fda4af">03 / FINAL NEGATIVE</text>
+  <text x="748" y="201" class="step-title">Delete submission</text>
+  <text x="748" y="230" class="body">Reference retained</text>
+  <text x="748" y="252" class="body">Landmarks retained</text>
+  <text x="748" y="274" class="body">Status: not found</text>
+  <text x="32" y="319" font-size="14" fill="#bdcbe1">Illustrative sequence, not fixed calendar dates: delays shift eligibility; successful checks publish normally.</text>
+  <rect x="32" y="354" width="280" height="138" rx="16" fill="#19383e" stroke="#5eead4"/>
+  <text x="54" y="390" class="card-title">Any positive check</text>
+  <text x="54" y="420" class="body">Publish with the usual guards.</text>
+  <text x="54" y="446" class="body">Do not wait for every source</text>
+  <text x="54" y="472" class="body">or exhaust the retry budget.</text>
+  <rect x="340" y="354" width="280" height="138" rx="16" fill="#252f49" stroke="#a5b4fc"/>
+  <text x="362" y="390" class="card-title">Manual operator pass</text>
+  <text x="362" y="420" class="body">Snapshot checked regardless of</text>
+  <text x="362" y="446" class="body">deadline. No deletion and no</text>
+  <text x="362" y="472" class="body">completed recheck consumed.</text>
+  <rect x="648" y="354" width="280" height="138" rx="16" fill="#3a3040" stroke="#fbbf24"/>
+  <text x="670" y="390" class="card-title">Unavailable / cooldown</text>
+  <text x="670" y="420" class="body">Defer until the source can retry.</text>
+  <text x="670" y="446" class="body">No completed recheck spent;</text>
+  <text x="670" y="472" class="body">not proof of unresolvability.</text>
+  <text x="32" y="532" font-size="15" fill="#67e8f9">Counts and deadlines survive restarts. The default window of two is queue admission, not parallelism.</text>
+  <text x="32" y="561" font-size="15" fill="#bdcbe1">Missing fields and retained-metadata conflicts defer without spending completed rechecks.</text>
+  <text x="32" y="590" font-size="15" fill="#fcd34d">Definitive retained-identity conflicts may be deleted earlier; housekeeping must be enabled.</text>
+</svg>

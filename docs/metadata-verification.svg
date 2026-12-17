@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="584" viewBox="0 0 960 584" fill="#edf3ff" role="img" aria-labelledby="title description">
+  <title id="title">From submission to searchable reference</title>
+  <desc id="description">A valid ISRC and required metadata are mandatory. With checkers enabled, retained identity and selected recordings are protected before MusicBrainz, Discogs and TheAudioDB are tried in that order, skipping disabled sources. One confirmation suffices; selected recordings require MusicBrainz. Without checkers, the offline completeness gate applies. Publication checks the retained reference atomically. Missing fields, conflicts or unconfirmed metadata remain pending. Metadata verification does not prove audio identity.</desc>
+  <defs>
+    <linearGradient id="background" x2="1" y2="1"><stop stop-color="#101b35"/><stop offset="1" stop-color="#172740"/></linearGradient>
+    <linearGradient id="success" x2="1" y2="1"><stop stop-color="#123e41"/><stop offset="1" stop-color="#183c36"/></linearGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M32 0H0V32" fill="none" stroke="#a5b4fc" stroke-opacity=".04"/></pattern>
+    <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="m0 0 8 4-8 4" fill="#93b4d0"/></marker>
+    <style>
+      text { font-family: system-ui, -apple-system, sans-serif; }
+      .heading { font-size: 30px; font-weight: 700; }
+      .subtitle, .body { font-size: 16px; fill: #bdcbe1; }
+      .label { font-size: 13px; fill: #b8cce1; }
+      .card { fill: #1d2e49; stroke: #405474; }
+      .card-title { font-size: 19px; font-weight: 650; }
+      .route { fill: none; stroke: #93b4d0; stroke-width: 2; marker-end: url(#arrow); }
+    </style>
+  </defs>
+  <rect width="960" height="584" rx="24" fill="url(#background)"/>
+  <rect width="960" height="584" rx="24" fill="url(#grid)"/>
+  <rect x="32" y="30" width="5" height="58" rx="2" fill="#67e8f9"/>
+  <text x="52" y="55" class="heading">From submission to searchable reference</text>
+  <text x="52" y="83" class="subtitle">One independent confirmation. Every publication guard stays in place.</text>
+  <path class="route" d="M284 169H354"/>
+  <path class="route" d="M606 169H676"/>
+  <path class="route" d="M802 218V244H480V278"/>
+  <path class="route" d="M802 218V278"/>
+  <path class="route" d="M480 218V236H158V434"/>
+  <path class="route" d="M354 337H318V416H242V434"/>
+  <path class="route" d="M480 396V434"/>
+  <path class="route" d="M802 396V416H552V434"/>
+  <path class="route" d="M354 482H284"/>
+  <path class="route" d="M606 482H676"/>
+  <text x="635" y="157" class="label">Yes</text>
+  <text x="563" y="238" class="label">Enabled</text>
+  <text x="820" y="254" class="label">None</text>
+  <text x="170" y="259" class="label">Missing required fields</text>
+  <text x="177" y="382" class="label">Unconfirmed /</text>
+  <text x="177" y="404" class="label">identity conflict</text>
+  <text x="390" y="420" class="label">Confirmed</text>
+  <text x="294" y="470" class="label">Conflict</text>
+  <text x="620" y="470" class="label">Allowed</text>
+  <rect x="32" y="120" width="252" height="98" rx="16" class="card"/>
+  <text x="52" y="154" class="card-title">Submission / pending</text>
+  <text x="52" y="181" class="body">New upload or stored entry</text>
+  <text x="52" y="203" class="body">No metadata replacement</text>
+  <rect x="354" y="120" width="252" height="98" rx="16" class="card"/>
+  <text x="374" y="154" class="card-title">Required fields?</text>
+  <text x="374" y="181" class="body">Valid ISRC, title, all artists,</text>
+  <text x="374" y="203" class="body">album and duration</text>
+  <rect x="676" y="120" width="252" height="98" rx="16" class="card"/>
+  <text x="696" y="154" class="card-title">Any checker enabled?</text>
+  <text x="696" y="181" class="body">Optional sources</text>
+  <text x="696" y="203" class="body">Disabled sources are skipped</text>
+  <rect x="354" y="278" width="252" height="118" rx="16" fill="#26304e" stroke="#a5b4fc"/>
+  <text x="374" y="310" class="card-title">Identity guard first</text>
+  <text x="374" y="337" class="body">Then MusicBrainz, Discogs,</text>
+  <text x="374" y="359" class="body">TheAudioDB, in that order</text>
+  <text x="374" y="381" font-size="14" fill="#c4b5fd">Selected recording: MB only</text>
+  <rect x="676" y="278" width="252" height="118" rx="16" class="card"/>
+  <text x="696" y="315" class="card-title">Offline gate</text>
+  <text x="696" y="345" class="body">Completeness only;</text>
+  <text x="696" y="368" class="body">no external confirmation</text>
+  <rect x="32" y="434" width="252" height="96" rx="16" fill="#3a3040" stroke="#fbbf24"/>
+  <text x="52" y="468" class="card-title">Pending</text>
+  <text x="52" y="496" class="body">Retain and defer</text>
+  <text x="52" y="518" class="body">Scheduled or manual recheck</text>
+  <rect x="354" y="434" width="252" height="96" rx="16" class="card"/>
+  <text x="374" y="468" class="card-title">Retained reference</text>
+  <text x="374" y="496" class="body">Final publication guard</text>
+  <text x="374" y="518" class="body">No identity overwrite</text>
+  <rect x="676" y="434" width="252" height="96" rx="16" fill="url(#success)" stroke="#5eead4"/>
+  <text x="696" y="468" class="card-title">Publish atomically</text>
+  <text x="696" y="496" class="body">Reference is searchable</text>
+  <text x="696" y="518" class="body">One source is sufficient</text>
+  <text x="480" y="562" text-anchor="middle" font-size="15" fill="#67e8f9">Metadata proof is not audio proof. Checkers never rewrite submitted fields.</text>
+</svg>

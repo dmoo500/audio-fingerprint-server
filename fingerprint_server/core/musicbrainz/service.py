@@ -185,10 +185,24 @@ class MusicBrainzService(MusicBrainzClient):
     ) -> bool:
         """Check submitted title, artists, duration and album against a recording."""
         album = metadata.get("album")
+        if not isinstance(album, str) or not await self._confirmed_recording_matches(
+            recording, metadata
+        ):
+            return False
+        if any(_matches_album(album, name) for name in recording["albums"]):
+            return True
+        if (
+            recording["albums_complete"]
+            or metadata.get("release_mbid")
+            or metadata.get("release_group_mbid")
+        ):
+            return False
+        identifier = str(UUID(recording["id"]))
         return (
-            isinstance(album, str)
-            and await self._confirmed_recording_matches(recording, metadata)
-            and any(_matches_album(album, name) for name in recording["albums"])
+            await self._search_album(
+                f"rid:{identifier}", album, metadata, candidate_ids={identifier}
+            )
+            is not None
         )
 
     def matches_optional_releases(

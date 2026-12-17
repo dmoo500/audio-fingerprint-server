@@ -6,33 +6,15 @@
 
 New submissions require a valid ISRC. Title, complete artist credits, album and duration are also required for publication. MusicBrainz, Discogs and TheAudioDB are independent, optional checkers: the first source to confirm the submitted metadata is sufficient. The ISRC does not have to be confirmed by every source.
 
-```mermaid
-flowchart TD
-    A["Accepted submission or stored pending entry"] --> B{"ISRC and required metadata present?"}
-    B -->|No| P["Pending: retain and defer"]
-    B -->|Yes| C{"Any checker enabled?"}
-    C -->|No| G["Offline completeness gate"]
-    C -->|Yes| D["Protect retained identity and any selected recording"]
-    D -->|Conflict or unresolved| P
-    D -->|Allowed| M["MusicBrainz, if enabled"]
-    M -->|Not confirmed or unavailable| S["Discogs local index, if enabled"]
-    S -->|Not confirmed or unavailable| T["TheAudioDB, if enabled"]
-    M -->|Confirmed| V["One source confirmed metadata"]
-    S -->|Confirmed| V
-    T -->|Confirmed| V
-    T -->|None confirmed| P
-    V --> R["Check retained reference before publication"]
-    G --> R
-    R -->|Conflict| P
-    R -->|Allowed| E["Publish atomically; reference becomes searchable"]
-    P -->|Scheduled or manual recheck| A
-```
+![Publication flow: required fields, optional independent checkers, retained-identity protection and atomic publication.](metadata-verification.svg)
 
 Disabled sources are skipped. A manually selected MusicBrainz recording must be checked by MusicBrainz; other sources cannot override it. If no source confirms the submission and a source was unavailable, the check is deferred rather than counted as a completed negative result. [Housekeeping](#pending-metadata-housekeeping) governs scheduled retries and deletion.
 
 Checkers use source data only as evidence: they do not fill in missing fields or overwrite supplied or retained metadata. A submitted Recording MBID is published as verified only if MusicBrainz confirms it. A withheld reference cannot be republished with different retained metadata. Verification confirms metadata, not the submitted audio.
 
 Availability checks never contact MusicBrainz: they use published references and stored verified identities. An ISRC-only reference without a verified recording MBID cannot be considered full.
+
+### MusicBrainz lookups and availability
 
 Set `FP_MUSICBRAINZ_ENABLED=true` and `FP_MUSICBRAINZ_CONTACT` to a suitable contact to enable MusicBrainz. `FP_MUSICBRAINZ_BASE_URL` defaults to `https://musicbrainz.org/ws/2`; set it to another MusicBrainz-compatible API base for a self-hosted instance, including any path prefix:
 
@@ -70,6 +52,8 @@ An optional daily updater is prepared in [`discogs-update.service`](operations/d
 
 The updater checks the current and preceding calendar years for a release dump and its checksum, verifies the complete download, builds a separate index and atomically installs it.
 
+![Discogs index update: public dump, checksum verification, separate build, atomic installation and a non-destructive pending pass only for changed searchable tracks.](metadata-discogs-index.svg)
+
 | Operational concern | Requirement or behavior |
 | --- | --- |
 | Capacity | The updater keeps at least 5 GiB free and requires space for the dump and twice the current index size before starting. The build can take hours and uses worker-container resources. |
@@ -82,15 +66,25 @@ Only newly added or changed searchable tracks trigger one non-destructive pendin
 
 ### Additional recording resolution
 
+![MusicBrainz resolution: bounded identifier and metadata lookups, strict same-recording confirmation and targeted album evidence without overriding release hints.](metadata-recording-resolution.svg)
+
+#### Identifier batches and strict metadata search
+
 The worker previews up to 19 eligible submissions alongside the current job without claiming them. For two or more submissions with at least two distinct recording IDs, it sends one escaped recording search combining exact `rid` terms with `OR`, requesting at most 100 results. The batch shares the existing pacing, cooldown and endpoint-versioned cache. Only complete search responses provide positive evidence; empty or truncated responses fall back to direct lookups and never mark individual identifiers absent. Exactly requested recording IDs with explicit ISRC lists can satisfy a recording lookup.
 
 An ISRC-only submission uses the direct ISRC lookup because search results do not prove an exhaustive ISRC-to-recording mapping. When multiple recordings share an ISRC, a recording ID is assigned only if exactly one matches the supplied metadata; otherwise the supplied metadata is retained without an ID. Only one bounded batch of evidence is held in worker memory, and pending-pass deletion/retry protections are unchanged. No database migration is needed.
 
 When an ISRC has no MusicBrainz result, the worker can query `/recording` using escaped title and artist search terms. If the first 25 results are incomplete, it searches again within two seconds of the submitted duration, requesting up to 100 results per page and at most two pages. More than 200 results or inconsistent pages remain incomplete. Automatic assignment requires exactly one candidate from a **complete** result set, followed by a successful direct recording lookup. Both the search candidate and direct lookup must have the same normalized full title and artist-credit set as the submission, and an explicit duration within two seconds. Normalization ignores case, accents, punctuation and spacing, but does not drop words such as "live", "remix" or "edit". MusicBrainz disambiguation text must also be reflected in the submitted title. Missing durations, partial lists, conflicting credits and multiple matching recordings stay pending.
 
+#### Album evidence and recording identity
+
 For all three checkers, the submitted album is also checked without trailing `Single`, `EP`, `Deluxe`, `Deluxe Edition`, `Expanded Edition`, `Remastered`, `Bonus Track(s) Version`, `Bonus Track(s) Edition` or `Anniversary Edition` labels when separated by ` - ` or enclosed in parentheses or brackets. A year alongside `Remastered` and an ordinal before `Anniversary Edition` are supported. Multiple supported labels may be removed, but recording or artist qualifiers such as `Live`, `Remix`, `Radio Edit`, `Rerecorded` and `feat.` are retained. The source's album name is not shortened, and the submitted metadata is never rewritten. These comparisons do not prove audio identity or that two editions are identical.
 
 If that search is incomplete, or has multiple candidates with incomplete release lists, and no release identifier is available, the worker can make an additional search restricted to the supplied album name. If that search conclusively finds nothing and a supported suffix was removed, it can search once more using the shortened name. It accepts a candidate only when the search is complete and unambiguous and a direct recording lookup confirms the same strict track metadata. An exact normalized submitted-name variant must be present in the direct lookup, or in the album search when the direct lookup's release list is incomplete. A complete direct release list that contradicts the supplied album prevents assignment. If the general search is complete, the recording must also appear among its matching candidates. A release identifier is never overridden by the album-name search.
+
+When an ISRC or Recording MBID already identifies a recording but its incomplete release list does not include the submitted album, verification can use the same album search restricted to that exact recording ID. It still requires complete, unambiguous album evidence and matching title, full artist credits and duration; it does not change submitted metadata, select another recording or override a supplied release identifier.
+
+#### Release context and cache safety
 
 For an album containing the word "live", a uniquely identified barcode release can also corroborate the exact disambiguation `live, <submitted album>`; it does not permit other version qualifiers. Title, artists, duration and the recording's release association are still checked, including on subsequent verification.
 
@@ -106,6 +100,8 @@ When housekeeping is enabled, the idle worker scans the enrichment cache in batc
 
 TheAudioDB is disabled unless `FP_THEAUDIODB_API_KEY` is set to an authorized numeric v1 API key. MusicBrainz does not need to be enabled. Set the key in the operator's private environment, not in the repository. The regular and gateway Compose deployments pass it to the worker; in the replica deployment only the worker receives it. Restart the service after changing the setting.
 
+![Optional source comparison: MusicBrainz API verification, Discogs local matching and TheAudioDB single-artist search, including request pacing, caches and identifier limits.](metadata-checkers.svg)
+
 The worker can send the submitted artist and track title to TheAudioDB when MusicBrainz and Discogs do not confirm them. One unambiguous candidate must match the complete title, artist, album and duration within two seconds; supported album edition suffixes are handled as above. Because TheAudioDB supplies a single artist credit, submissions with multiple artist credits are not independently confirmed. When both sides provide an ISRC or Recording MBID, those must also agree for TheAudioDB to confirm; a missing optional field in its response does not block confirmation. No MusicBrainz ID is adopted from TheAudioDB, and a submitted ID is not published as verified by it. This is a metadata match, not proof of the audio or of an ISRC association.
 
 The worker makes at most one TheAudioDB request per search, at least 2.1 seconds apart, and caches valid responses for seven days. HTTP 429, 502 and 503 pause requests for at least one minute, respecting longer `Retry-After` values. Network errors, API errors and invalid responses are not cached or counted as completed pending checks. The limit is per worker; an operator sharing a key with other services must account for their requests as well. Pacing and cooldowns are held in memory and reset on restart.
@@ -116,11 +112,17 @@ TheAudioDB's [API documentation](https://www.theaudiodb.com/free_music_api) and 
 
 ### Pending metadata housekeeping
 
+![Pending lifecycle: three completed negative rechecks by default, successful publication, non-destructive manual passes and cooldown deferrals that do not spend rechecks.](metadata-pending-lifecycle.svg)
+
+#### Verification transitions and manual passes
+
 On both backends, enabling verification withholds existing unverified references from recognition and statistics, and requeues eligible previously processed submissions once. Existing pending submissions keep their housekeeping deadlines. References and landmarks are retained until the normal housekeeping policy permits deletion. Disabling verification restores the offline completeness gate; re-enabling retains successful verification rather than reprocessing the entire collection. Verification is disabled by default. SQLite schema upgrades create the documented pre-upgrade backup; PostgreSQL backups must be arranged separately. In a split deployment, only worker startup applies verification transitions; use matching settings on both processes.
 
 Older versions do not support Discogs-only or TheAudioDB-only verification and reject those configurations. Before a rollback, review the checker settings and publication implications; disabling all verification restores the less restrictive offline completeness gate.
 
 For a one-time non-destructive operator pass, run `docker compose exec fingerprints python -c 'from fingerprint_server.core.settings import Settings; from fingerprint_server.core.database import create_store; create_store(Settings()).request_pending_recheck()'` (use `-f compose.gateway.yaml` for the gateway deployment). This selects the configured backend without initializing it or recovering jobs. The running worker picks up the request within its idle polling interval, snapshots existing pending submissions and checks them regardless of their deadline. At least one checker must be enabled. This pass never deletes submissions or consumes completed rechecks; successful results publish normally and unresolved results remain pending. Unavailable sources are retried after their cooldown rather than silently completing the pass. The request is consumed once, not repeated at every restart; an interrupted pass leaves unprocessed rows pending.
+
+#### Automatic checks and queue admission
 
 Housekeeping runs in the existing worker, only when at least one metadata checker and housekeeping are enabled. Configure these environment settings before starting the server; both Compose deployments pass them through. Recreate the backend after changing them.
 
@@ -134,6 +136,8 @@ Housekeeping runs in the existing worker, only when at least one metadata checke
 Automatic background work is admitted gradually at the tail of the same FIFO queue as new uploads. FIFO order uses a separate admission timestamp, not the original upload date. With the default window, at most two background jobs are queued or processing at once; a free slot is replenished when the worker next claims work. New uploads retain their queue position ahead of subsequently admitted background jobs. Reverification of previously processed submissions waits as pending work until admitted, without spending a pending-recheck attempt merely for verification. The setting is an admission window, not parallelism: there is still only one ingestion worker and one shared MusicBrainz cooldown. Lowering the window preserves already admitted jobs and their positions, and pauses further admission until capacity is available. If housekeeping is disabled, admitted scheduled pending checks return to pending without consuming a completed check; required mode/version verification can still run when a checker is enabled.
 
 For example, set `FP_BACKGROUND_RECHECK_QUEUE_WINDOW=2` in the Compose environment or `.env` file and recreate the backend. Both Compose variants forward this setting. Manual operator passes intentionally keep their existing exclusive, non-destructive behavior and bypass the automatic window; this change does not interrupt or reprioritize a currently running manual pass.
+
+#### Deferral, deletion and retained references
 
 Unconfirmed metadata normally gets bounded rechecks; after the configured number of completed negative checks, housekeeping deletes the submission, not its reference or landmarks. A definitive retained-identity conflict may be deleted earlier. Existing submissions without an ISRC or with missing required metadata, and retained-metadata conflicts, are deferred without consuming completed checks. New uploads without a valid ISRC are rejected before storage. Network failures, service cooldowns and malformed responses do not consume completed rechecks or prove a submission unresolvable; initial network failures still have a bounded retry limit. Invalid documents are marked failed.
 

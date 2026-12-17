@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="666" viewBox="0 0 960 666" fill="#edf3ff" role="img" aria-labelledby="title description">
+  <title id="title">Recording resolution: evidence before assignment</title>
+  <desc id="description">Identifier lookups resolve a supplied recording MBID or ISRC; an empty ISRC lookup can instead trigger bounded title, artist and duration search. Complete and unique search evidence plus a direct lookup must confirm the same recording and strict metadata. An already matching album needs no extra lookup. An incomplete album list without release hints can use at most two album-name searches restricted to the same recording ID. Complete contradictory album lists, different recording IDs and release hints are not overridden. Identifier batches preview at most 20 submissions, requesting at most 100 results.</desc>
+  <defs>
+    <linearGradient id="background" x2="1" y2="1"><stop stop-color="#101b35"/><stop offset="1" stop-color="#172740"/></linearGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M32 0H0V32" fill="none" stroke="#a5b4fc" stroke-opacity=".04"/></pattern>
+    <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="m0 0 8 4-8 4" fill="#93b4d0"/></marker>
+    <style>
+      text { font-family: system-ui, -apple-system, sans-serif; }
+      .heading { font-size: 30px; font-weight: 700; }
+      .body { font-size: 16px; fill: #bdcbe1; }
+      .card { fill: #1d2e49; stroke: #405474; }
+      .card-title { font-size: 20px; font-weight: 650; }
+      .route { fill: none; stroke: #93b4d0; stroke-width: 2; marker-end: url(#arrow); }
+    </style>
+  </defs>
+  <rect width="960" height="666" rx="24" fill="url(#background)"/>
+  <rect width="960" height="666" rx="24" fill="url(#grid)"/>
+  <rect x="32" y="30" width="5" height="58" rx="2" fill="#67e8f9"/>
+  <text x="52" y="55" class="heading">Recording resolution: evidence before assignment</text>
+  <text x="52" y="83" class="body">Find the right recording without replacing the submitted metadata.</text>
+  <path class="route" d="M242 252V298"/>
+  <path class="route" d="M718 252V298"/>
+  <path class="route" d="M242 410V462"/>
+  <path class="route" d="M718 410V462"/>
+  <text x="253" y="444" font-size="14" fill="#5eead4">Album present</text>
+  <text x="530" y="430" font-size="14" fill="#c4b5fd">Incomplete list</text>
+  <text x="530" y="450" font-size="14" fill="#c4b5fd">+ no release hint</text>
+  <rect x="32" y="128" width="420" height="124" rx="16" class="card"/>
+  <text x="54" y="163" class="card-title">A / Recording MBID or ISRC</text>
+  <text x="54" y="188" class="body">Resolve identifiers and protect their relationship.</text>
+  <text x="54" y="212" class="body">Batch preview: up to 19 entries + the current job;</text>
+  <text x="54" y="236" class="body">one search, at most 100 results.</text>
+  <rect x="506" y="128" width="422" height="124" rx="16" class="card"/>
+  <text x="528" y="163" class="card-title">B / Empty ISRC lookup</text>
+  <text x="528" y="188" class="body">Search full title + artist credits: first 25 results.</text>
+  <text x="528" y="212" class="body">If incomplete, filter duration within two seconds:</text>
+  <text x="528" y="236" class="body">at most two pages of 100; still require uniqueness.</text>
+  <rect x="32" y="298" width="896" height="112" rx="16" fill="#193647" stroke="#67e8f9"/>
+  <text x="54" y="333" class="card-title">Strict recording evidence</text>
+  <text x="54" y="363" class="body">Matching full title, complete artist credits, version and explicit duration.</text>
+  <text x="54" y="388" class="body">Search-based resolution requires complete, unique evidence and a direct lookup of the same ID.</text>
+  <rect x="32" y="462" width="420" height="112" rx="16" fill="#163b3b" stroke="#5eead4"/>
+  <text x="54" y="497" class="card-title">Album already matches</text>
+  <text x="54" y="527" class="body">Existing recording evidence is sufficient.</text>
+  <text x="54" y="552" class="body">No additional album search is needed.</text>
+  <rect x="506" y="462" width="422" height="112" rx="16" fill="#26304e" stroke="#a5b4fc"/>
+  <text x="528" y="497" class="card-title">Targeted album evidence</text>
+  <text x="528" y="527" class="body">Search the same recording ID + submitted album.</text>
+  <text x="528" y="552" class="body">At most two supported album-name variants.</text>
+  <rect x="32" y="602" width="896" height="42" rx="12" fill="#3a3040" stroke="#655166"/>
+  <text x="480" y="629" text-anchor="middle" font-size="15" fill="#fcd34d">Different recording, incomplete search, contradictory album or release hint? Do not override.</text>
+</svg>

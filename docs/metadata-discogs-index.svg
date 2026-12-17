@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="496" viewBox="0 0 960 496" fill="#edf3ff" role="img" aria-labelledby="title description">
+  <title id="title">Discogs: public data in, local checks out</title>
+  <desc id="description">An optional updater downloads a public release dump and verifies its checksum, then builds and validates a separate local index before atomic installation. The current index continues serving checks until replacement. Newly added or changed searchable tracks trigger one deduplicated, non-destructive pending pass; an unchanged index does not. A failure before installation leaves the old index active. No submission metadata is sent to Discogs.</desc>
+  <defs>
+    <linearGradient id="background" x2="1" y2="1"><stop stop-color="#101b35"/><stop offset="1" stop-color="#172740"/></linearGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M32 0H0V32" fill="none" stroke="#a5b4fc" stroke-opacity=".04"/></pattern>
+    <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="m0 0 8 4-8 4" fill="#93b4d0"/></marker>
+    <style>
+      text { font-family: system-ui, -apple-system, sans-serif; }
+      .heading { font-size: 30px; font-weight: 700; }
+      .body { font-size: 16px; fill: #bdcbe1; }
+      .card { fill: #1d2e49; stroke: #405474; }
+      .card-title { font-size: 19px; font-weight: 650; }
+      .route { fill: none; stroke: #93b4d0; stroke-width: 2; marker-end: url(#arrow); }
+    </style>
+  </defs>
+  <rect width="960" height="496" rx="24" fill="url(#background)"/>
+  <rect width="960" height="496" rx="24" fill="url(#grid)"/>
+  <rect x="32" y="30" width="5" height="58" rx="2" fill="#a5b4fc"/>
+  <text x="52" y="55" class="heading">Discogs: public data in, local checks out</text>
+  <text x="52" y="83" class="body">Build beside the active index. Validate first. Switch atomically.</text>
+  <path class="route" d="M284 184H354"/>
+  <path class="route" d="M606 184H676"/>
+  <path class="route" d="M802 240V274H480V312"/>
+  <path class="route" d="M284 366H354"/>
+  <path class="route" d="M606 366H676"/>
+  <text x="490" y="297" font-size="14" fill="#c4b5fd">Validated replacement</text>
+  <text x="676" y="297" font-size="14" fill="#5eead4">Changed searchable tracks only</text>
+  <rect x="32" y="128" width="252" height="112" rx="16" class="card"/>
+  <text x="52" y="162" class="card-title">01 / Public dump</text>
+  <text x="52" y="191" class="body">XML release data + checksum</text>
+  <text x="52" y="216" class="body">No submission data sent</text>
+  <rect x="354" y="128" width="252" height="112" rx="16" class="card"/>
+  <text x="374" y="162" class="card-title">02 / Verify download</text>
+  <text x="374" y="191" class="body">Complete file and SHA-256</text>
+  <text x="374" y="216" class="body">Known dump identity</text>
+  <rect x="676" y="128" width="252" height="112" rx="16" class="card"/>
+  <text x="696" y="162" class="card-title">03 / Build separately</text>
+  <text x="696" y="191" class="body">Enough free space first</text>
+  <text x="696" y="216" class="body">Validate searchable tracks</text>
+  <rect x="32" y="312" width="252" height="112" rx="16" class="card"/>
+  <text x="52" y="346" class="card-title">Active local index</text>
+  <text x="52" y="375" class="body">Continues local matching</text>
+  <text x="52" y="400" class="body">No online Discogs lookup</text>
+  <rect x="354" y="312" width="252" height="112" rx="16" fill="#26304e" stroke="#a5b4fc"/>
+  <text x="374" y="346" class="card-title">04 / Atomic installation</text>
+  <text x="374" y="375" class="body">Replace only when ready</text>
+  <text x="374" y="400" class="body">Persist dump identity</text>
+  <rect x="676" y="312" width="252" height="112" rx="16" fill="#163b3b" stroke="#5eead4"/>
+  <text x="696" y="346" class="card-title">05 / Pending pass</text>
+  <text x="696" y="375" class="body">One deduplicated request</text>
+  <text x="696" y="400" class="body">Non-destructive recheck</text>
+  <text x="32" y="458" font-size="15" fill="#fcd34d">Failure before install: old index stays active. No changed tracks: no new pending pass.</text>
+  <text x="32" y="482" font-size="14" fill="#bdcbe1">The updater and daily timer are opt-in; they are not installed or enabled automatically.</text>
+</svg>

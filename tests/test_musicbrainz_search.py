@@ -972,6 +972,51 @@ async def test_other_release_requires_unique_search_and_recording_confirmation(
     assert bool(direct_calls) is (scoped not in ("two", "incomplete", "unexpected_id"))
 
 
+@pytest.mark.parametrize(
+    "scope", ["confirmed", "other_recording", "incomplete", "contradicted", "hinted"]
+)
+async def test_identifier_album_requires_complete_scoped_evidence(tmp_path, monkeypatch, scope):
+    metadata = {**METADATA, "album": "Source single"}
+    if scope == "hinted":
+        metadata["release_mbid"] = RELEASE
+    original = dict(metadata)
+    source = {
+        **recording(albums=["Different album"]),
+        "release-count": 1 if scope == "contradicted" else 2,
+    }
+    requests = []
+
+    def reply(request):
+        requests.append(request.url)
+        if "/isrc/" in request.url.path:
+            return httpx.Response(
+                200, json={"isrc": ISRC, "recording-count": 1, "recordings": [source]}
+            )
+        if "/recording/" in request.url.path:
+            return httpx.Response(200, json=source)
+        query = request.url.params["query"]
+        assert f"rid:{MBID}" in query
+        assert 'release:"Source single"' in query
+        found = recording(OTHER if scope == "other_recording" else MBID, ["Source single"])
+        return httpx.Response(
+            200,
+            json={"count": 26 if scope == "incomplete" else 1, "offset": 0, "recordings": [found]},
+        )
+
+    async def no_wait(_deadline):
+        pass
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(reply)) as client:
+        service = MusicBrainzService(online_store(tmp_path), online_settings(tmp_path), client)
+        monkeypatch.setattr(service, "_wait_until", no_wait)
+        checker = MusicBrainzChecker(service, [])
+        assert await checker.check(metadata) is (scope == "confirmed")
+        assert metadata == original
+        assert len(requests) == (2 if scope in ("contradicted", "hinted") else 3)
+        assert await checker.check(metadata) is (scope == "confirmed")
+        assert len(requests) == (2 if scope in ("contradicted", "hinted") else 3)
+
+
 async def test_hydrated_recording_must_still_match(tmp_path):
     def reply(request):
         if "/isrc/" in request.url.path:

@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="518" viewBox="0 0 960 518" fill="#edf3ff" role="img" aria-labelledby="title description">
+  <title id="title">Three optional sources, one metadata contract</title>
+  <desc id="description">MusicBrainz, Discogs and TheAudioDB are independent optional sources, tried in that order. All require title, complete artist credits, album and duration. MusicBrainz makes paced API lookups and can verify recording identifiers. Discogs uses a local release index and cannot verify identifiers. TheAudioDB receives artist and title, requires an authorized key and cannot independently confirm multiple artist credits. MusicBrainz and TheAudioDB cache valid results for seven days and respect cooldowns; Discogs matching is local. One enabled source confirming metadata suffices, subject to identity and selected-recording guards.</desc>
+  <defs>
+    <linearGradient id="background" x2="1" y2="1"><stop stop-color="#101b35"/><stop offset="1" stop-color="#172740"/></linearGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M32 0H0V32" fill="none" stroke="#a5b4fc" stroke-opacity=".04"/></pattern>
+    <style>
+      text { font-family: system-ui, -apple-system, sans-serif; }
+      .heading { font-size: 30px; font-weight: 700; }
+      .body { font-size: 16px; fill: #bdcbe1; }
+      .source { font-size: 23px; font-weight: 700; }
+      .eyebrow { font-size: 13px; font-weight: 650; letter-spacing: 1px; }
+      .rule { stroke: #405474; }
+    </style>
+  </defs>
+  <rect width="960" height="518" rx="24" fill="url(#background)"/>
+  <rect width="960" height="518" rx="24" fill="url(#grid)"/>
+  <rect x="32" y="30" width="5" height="58" rx="2" fill="#a5b4fc"/>
+  <text x="52" y="55" class="heading">Three optional sources, one metadata contract</text>
+  <text x="52" y="83" class="body">Title + all artist credits + album + duration. One positive source is sufficient.</text>
+  <rect x="32" y="126" width="280" height="300" rx="18" fill="#1b3044" stroke="#67e8f9"/>
+  <rect x="340" y="126" width="280" height="300" rx="18" fill="#252f49" stroke="#a5b4fc"/>
+  <rect x="648" y="126" width="280" height="300" rx="18" fill="#19383e" stroke="#5eead4"/>
+  <text x="54" y="156" class="eyebrow" fill="#67e8f9">01 / API LOOKUPS</text>
+  <text x="54" y="191" class="source">MusicBrainz</text>
+  <path d="M54 212H290" class="rule"/>
+  <text x="54" y="242" class="body">Can verify recording identifiers</text>
+  <text x="54" y="267" class="body">Complete artist-credit matching</text>
+  <text x="54" y="292" class="body">Bounded metadata searches</text>
+  <path d="M54 316H290" class="rule"/>
+  <text x="54" y="345" font-size="20" font-weight="650" fill="#67e8f9">1.1 s minimum spacing</text>
+  <text x="54" y="371" class="body">7-day endpoint-specific cache</text>
+  <text x="54" y="397" class="body">Contact configuration required</text>
+  <text x="362" y="156" class="eyebrow" fill="#c4b5fd">02 / LOCAL INDEX</text>
+  <text x="362" y="191" class="source">Discogs</text>
+  <path d="M362 212H598" class="rule"/>
+  <text x="362" y="242" class="body">Cannot verify ISRC / MBID</text>
+  <text x="362" y="267" class="body">Complete artist-credit matching</text>
+  <text x="362" y="292" class="body">Duration within two seconds</text>
+  <path d="M362 316H598" class="rule"/>
+  <text x="362" y="345" font-size="20" font-weight="650" fill="#c4b5fd">No per-check API call</text>
+  <text x="362" y="371" class="body">Public release dump on disk</text>
+  <text x="362" y="397" class="body">No submission data sent</text>
+  <text x="670" y="156" class="eyebrow" fill="#5eead4">03 / ARTIST + TITLE SEARCH</text>
+  <text x="670" y="191" class="source">TheAudioDB</text>
+  <path d="M670 212H906" class="rule"/>
+  <text x="670" y="242" class="body">No verified MBID adoption</text>
+  <text x="670" y="267" class="body">Single artist credit only</text>
+  <text x="670" y="292" class="body">Duration within two seconds</text>
+  <path d="M670 316H906" class="rule"/>
+  <text x="670" y="345" font-size="20" font-weight="650" fill="#5eead4">2.1 s minimum spacing</text>
+  <text x="670" y="371" class="body">7-day valid-response cache</text>
+  <text x="670" y="397" class="body">Authorized API key required</text>
+  <text x="32" y="461" font-size="15" fill="#fcd34d">Other sources cannot override retained identity or an administrator-selected MusicBrainz recording.</text>
+  <text x="32" y="488" font-size="15" fill="#bdcbe1">API checkers respect cooldowns. An unavailable source is not a completed negative check.</text>
+</svg>
